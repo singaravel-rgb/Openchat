@@ -229,7 +229,7 @@ export const conversationApi = {
 };
 
 export const agentApi = {
-  listConversations: (queue?: string, status?: string, q?: string, handling?: string, filter?: string, priority?: string, tag?: string, sort_by?: string) => {
+  listConversations: (queue?: string, status?: string, q?: string, handling?: string, filter?: string, priority?: string, tag?: string, sort_by?: string, page?: number, page_size?: number) => {
     const params = new URLSearchParams();
     if (queue) params.append('queue', queue);
     if (status) params.append('status', status);
@@ -239,7 +239,25 @@ export const agentApi = {
     if (tag) params.append('tag', tag);
     if (sort_by) params.append('sort_by', sort_by);
     if (q) params.append('q', q);
+    if (page) params.append('page', page.toString());
+    if (page_size) params.append('page_size', page_size.toString());
     return fetchApi<ConversationListItem[]>(`/agent/conversations?${params}`);
+  },
+
+  listConversationsPaginated: (params?: { queue?: string; status?: string; q?: string; handling?: string; filter?: string; priority?: string; tag?: string; sort_by?: string; page?: number; page_size?: number }) => {
+    const sp = new URLSearchParams();
+    sp.append('paginated', 'true');
+    if (params?.queue) sp.append('queue', params.queue);
+    if (params?.status) sp.append('status', params.status);
+    if (params?.handling) sp.append('handling', params.handling);
+    if (params?.filter) sp.append('filter', params.filter);
+    if (params?.priority) sp.append('priority', params.priority);
+    if (params?.tag) sp.append('tag', params.tag);
+    if (params?.sort_by) sp.append('sort_by', params.sort_by);
+    if (params?.q) sp.append('q', params.q);
+    if (params?.page) sp.append('page', params.page.toString());
+    if (params?.page_size) sp.append('page_size', params.page_size.toString());
+    return fetchApi<{ items: ConversationListItem[]; total_count: number; page: number; page_size: number; total_pages: number }>(`/agent/conversations?${sp}`);
   },
 
   getConversation: (id: number) => fetchApi<ConversationDetail>(`/agent/conversations/${id}`),
@@ -487,7 +505,7 @@ export const adminApi = {
       method: 'PATCH',
     }),
 
-  listConversations: (params?: { status?: string; agent_id?: number; customer_id?: number; handling?: string; filter?: string; priority?: string; tag?: string; sort_by?: string; q?: string; limit?: number; offset?: number }) => {
+  listConversations: (params?: { status?: string; agent_id?: number; customer_id?: number; handling?: string; filter?: string; priority?: string; tag?: string; sort_by?: string; q?: string; limit?: number; offset?: number; page?: number; page_size?: number }) => {
     const searchParams = new URLSearchParams();
     if (params?.status) searchParams.append('status', params.status);
     if (params?.agent_id) searchParams.append('agent_id', params.agent_id.toString());
@@ -500,7 +518,26 @@ export const adminApi = {
     if (params?.q) searchParams.append('q', params.q);
     if (params?.limit) searchParams.append('limit', params.limit.toString());
     if (params?.offset) searchParams.append('offset', params.offset.toString());
+    if (params?.page) searchParams.append('page', params.page.toString());
+    if (params?.page_size) searchParams.append('page_size', params.page_size.toString());
     return fetchApi<ConversationListItem[]>(`/admin/conversations?${searchParams}`);
+  },
+
+  listConversationsPaginated: (params?: { status?: string; agent_id?: number; customer_id?: number; handling?: string; filter?: string; priority?: string; tag?: string; sort_by?: string; q?: string; page?: number; page_size?: number }) => {
+    const searchParams = new URLSearchParams();
+    searchParams.append('paginated', 'true');
+    if (params?.status) searchParams.append('status', params.status);
+    if (params?.agent_id) searchParams.append('agent_id', params.agent_id.toString());
+    if (params?.customer_id) searchParams.append('customer_id', params.customer_id.toString());
+    if (params?.handling) searchParams.append('handling', params.handling);
+    if (params?.filter) searchParams.append('filter', params.filter);
+    if (params?.priority) searchParams.append('priority', params.priority);
+    if (params?.tag) searchParams.append('tag', params.tag);
+    if (params?.sort_by) searchParams.append('sort_by', params.sort_by);
+    if (params?.q) searchParams.append('q', params.q);
+    if (params?.page) searchParams.append('page', params.page.toString());
+    if (params?.page_size) searchParams.append('page_size', params.page_size.toString());
+    return fetchApi<{ items: ConversationListItem[]; total_count: number; page: number; page_size: number; total_pages: number }>(`/admin/conversations?${searchParams}`);
   },
 
   getConversation: (id: number) => fetchApi<ConversationDetail>(`/admin/conversations/${id}`),

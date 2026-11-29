@@ -165,12 +165,23 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
   const [isInternal, setIsInternal] = useState(false);
   const [cannedSearch, setCannedSearch] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [isReconnecting, setIsReconnecting] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 50;
+  const [serverTotalCount, setServerTotalCount] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const loadingConversationsInFlightRef = useRef(false);
   const [isLoadingConversation, setIsLoadingConversation] = useState(false);
+  const [showDetailSkeleton, setShowDetailSkeleton] = useState(false);
+  const [conversationError, setConversationError] = useState<string | null>(null);
   const [preselectedId, setPreselectedId] = useState<number | null>(() => {
     const raw = (params as Record<string, string | string[]> | null)?.id;
     const value = Array.isArray(raw) ? raw[0] : raw;
     const parsed = Number(value);
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    const cidParam = searchParams?.get('cid');
+    const parsedCid = cidParam ? Number(cidParam) : NaN;
+    return Number.isFinite(parsedCid) && parsedCid > 0 ? parsedCid : null;
   });
   const [error, setError] = useState<string | null>(null);
   const [showAssignModal, setShowAssignModal] = useState(false);
@@ -248,6 +259,14 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
   const activeConversationIdRef = useRef<number | null>(null);
   const requestSeqRef = useRef<number>(0);
   const isNearBottomRef = useRef<boolean>(true);
+  const draftsRef = useRef<Map<number, { text: string; isInternal: boolean }>>(new Map());
+  const scrollPositionsRef = useRef<Map<number, number>>(new Map());
+  const skeletonTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sendingRef = useRef<boolean>(false);
+  const messageInputRef = useRef<string>('');
+  const isInternalRef = useRef<boolean>(false);
+  messageInputRef.current = messageInput;
+  isInternalRef.current = isInternal;
 
   // Link & Merge state
   const [linkedConversations, setLinkedConversations] = useState<ConversationLinkItem[]>([]);
@@ -331,8 +350,16 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
     }
   }, []);
 
-  // Load conversations for current queue
+  // Reset to page 1 when filters or search change
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [queue, searchTerm, adminFilters.status, adminFilters.handling, adminFilters.agent_id, adminFilters.customer_id, adminFilters.q, priorityFilter, tagFilter, sortBy, primaryFilter, selectedOtherAgentId]);
+
+  // Load conversations for current queue & page
   const loadConversations = useCallback(async (isRetry = false, isBackground = false) => {
+    if (isBackground && loadingConversationsInFlightRef.current) return;
+    if (isBackground && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    loadingConversationsInFlightRef.current = true;
     if (isRetry) {
       setRetryCount(c => c + 1);
     } else if (!isBackground) {
@@ -341,41 +368,126 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
       setRetryCount(0);
     }
     try {
-      let data: ConversationListItem[];
+      const effectiveHandling =
+        adminFilters.handling || (primaryFilter === 'ai' ? 'ai' : undefined);
+      const effectiveAgentId =
+        adminFilters.agent_id
+          ? parseInt(adminFilters.agent_id, 10)
+          : primaryFilter === 'me' && userRole === 'admin'
+          ? userId
+          : primaryFilter === 'agent' && selectedOtherAgentId !== 'all' && userRole === 'admin'
+          ? parseInt(selectedOtherAgentId, 10)
+          : undefined;
+
       if (userRole === 'admin') {
-        const filters = {
+        const res = await adminApi.listConversationsPaginated({
           status: adminFilters.status || undefined,
-          handling: adminFilters.handling || undefined,
-          agent_id: adminFilters.agent_id ? parseInt(adminFilters.agent_id, 10) : undefined,
+          handling: effectiveHandling,
+          agent_id: effectiveAgentId,
           customer_id: adminFilters.customer_id ? parseInt(adminFilters.customer_id, 10) : undefined,
+          priority: priorityFilter || undefined,
+          tag: tagFilter || undefined,
+          sort_by: sortBy,
           q: adminFilters.q || undefined,
-        };
-        data = await adminApi.listConversations(filters);
+          page: currentPage,
+          page_size: pageSize,
+        });
+        setConversations(res.items);
+        setServerTotalCount(res.total_count);
+        setTotalPages(res.total_pages);
       } else if (userRole === 'agent') {
-        data = await agentApi.listConversations(queue, undefined, searchTerm);
+        const effectiveQueue = primaryFilter === 'me' ? 'assigned' : queue;
+        const res = await agentApi.listConversationsPaginated({
+          queue: effectiveQueue,
+          handling: effectiveHandling,
+          priority: priorityFilter || undefined,
+          tag: tagFilter || undefined,
+          sort_by: sortBy,
+          q: searchTerm || undefined,
+          page: currentPage,
+          page_size: pageSize,
+        });
+        setConversations(res.items);
+        setServerTotalCount(res.total_count);
+        setTotalPages(res.total_pages);
       } else {
-        data = await conversationApi.list();
+        const data = await conversationApi.list();
+        setConversations(data);
+        setServerTotalCount(data.length);
+        setTotalPages(1);
       }
-      setConversations(data);
+      setIsReconnecting(false);
     } catch (err) {
-      if (!isBackground) {
+      if (isBackground) {
+        setIsReconnecting(true);
+      } else {
         const errorMessage = err instanceof Error ? err.message : 'Failed to load conversations';
         setError(errorMessage);
         console.error('[ThreePanelWorkspace] Failed to load conversations:', err);
       }
     } finally {
+      loadingConversationsInFlightRef.current = false;
       if (!isRetry && !isBackground) {
         setIsLoading(false);
       }
     }
-  }, [userRole, queue, searchTerm, adminFilters]);
+  }, [userRole, userId, queue, searchTerm, adminFilters, priorityFilter, tagFilter, sortBy, primaryFilter, selectedOtherAgentId, currentPage, pageSize]);
 
   // Load single conversation detail
-  const loadConversation = useCallback(async (id: number) => {
+  const loadConversation = useCallback(async (id: number, silent = false) => {
     const seq = ++requestSeqRef.current;
+    const prevId = activeConversationIdRef.current;
+    const isSwitching = prevId !== id;
+
+    if (isSwitching) {
+      // Save previous conversation's draft and scroll position before switching
+      if (prevId !== null) {
+        if (messageInputRef.current.trim()) {
+          draftsRef.current.set(prevId, { text: messageInputRef.current, isInternal: isInternalRef.current });
+        } else {
+          draftsRef.current.delete(prevId);
+        }
+        if (messagesContainerRef.current) {
+          scrollPositionsRef.current.set(prevId, messagesContainerRef.current.scrollTop);
+        }
+      }
+
+      // Restore draft for target conversation (or clear composer)
+      const savedDraft = draftsRef.current.get(id);
+      setMessageInput(savedDraft ? savedDraft.text : '');
+      setIsInternal(savedDraft ? savedDraft.isInternal : false);
+
+      // Clear stale content immediately so previous conversation's messages never flash
+      setMessages([]);
+      setAttachments([]);
+      setCustomFields([]);
+      setAssignmentHistory([]);
+      setLinkedConversations([]);
+      setGlobalNote('');
+      setGlobalNoteDraft('');
+      setGlobalNoteUpdatedAt(null);
+      setGlobalNoteUpdatedByName(null);
+      setIsEditingGlobalNote(false);
+      setAiSuggestion(null);
+      setHasUnseenNewMessage(false);
+    }
+
     activeConversationIdRef.current = id;
-    setIsLoadingConversation(true);
+    setConversationError(null);
     setError(null);
+
+    if (!silent) {
+      setIsLoadingConversation(true);
+      if (skeletonTimerRef.current) clearTimeout(skeletonTimerRef.current);
+      if (isSwitching) {
+        skeletonTimerRef.current = setTimeout(() => {
+          if (requestSeqRef.current === seq) {
+            setShowDetailSkeleton(true);
+          }
+        }, 120);
+      }
+    }
+
     try {
       let detail;
       if (userRole === 'admin') {
@@ -391,40 +503,50 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
         return;
       }
 
+      if (skeletonTimerRef.current) {
+        clearTimeout(skeletonTimerRef.current);
+        skeletonTimerRef.current = null;
+      }
+      setShowDetailSkeleton(false);
+
+      const fromDetail: ConversationListItem = {
+        id: detail.id,
+        chat_id: (detail as any).chat_id,
+        customer_id: detail.customer_id,
+        assigned_agent_id: detail.assigned_agent_id ?? null,
+        assigned_agent_name: detail.assigned_agent_name ?? null,
+        subject: detail.subject ?? null,
+        status: detail.status,
+        channel: detail.channel ?? null,
+        priority: detail.priority ?? 'normal',
+        tags: detail.tags ?? [],
+        resolution_details: detail.resolution_details ?? null,
+        created_at: detail.created_at,
+        updated_at: detail.updated_at,
+        resolved_at: detail.resolved_at ?? null,
+        closed_at: detail.closed_at ?? null,
+        customer_last_read_at: detail.customer_last_read_at ?? null,
+        agent_last_read_at: detail.agent_last_read_at ?? null,
+        customer_name: detail.customer_name || 'Unknown Customer',
+        customer_email: detail.customer_email || '',
+        last_message: detail.last_message ?? null,
+        last_message_at: detail.last_message_at ?? null,
+        unread_count: detail.unread_count ?? 0,
+        merged_into_id: detail.merged_into_id ?? null,
+        version: (detail as any).version,
+      };
+
+      setSelectedConversation((prev) => ({ ...(prev?.id === id ? prev : {}), ...fromDetail }));
       setConversations((prev) => {
-        const existing = prev.find((c) => c.id === id) || null;
-        const fromDetail: ConversationListItem = {
-          id: detail.id,
-          customer_id: detail.customer_id,
-          assigned_agent_id: detail.assigned_agent_id ?? null,
-          assigned_agent_name: detail.assigned_agent_name ?? null,
-          subject: detail.subject ?? null,
-          status: detail.status,
-          channel: detail.channel ?? null,
-          priority: detail.priority ?? 'normal',
-          tags: detail.tags ?? [],
-          resolution_details: detail.resolution_details ?? null,
-          created_at: detail.created_at,
-          updated_at: detail.updated_at,
-          resolved_at: detail.resolved_at ?? null,
-          closed_at: detail.closed_at ?? null,
-          customer_last_read_at: detail.customer_last_read_at ?? null,
-          agent_last_read_at: detail.agent_last_read_at ?? null,
-          customer_name: detail.customer_name || existing?.customer_name || 'Unknown Customer',
-          customer_email: detail.customer_email || existing?.customer_email || '',
-          last_message: detail.last_message ?? existing?.last_message ?? null,
-          last_message_at: detail.last_message_at ?? existing?.last_message_at ?? null,
-          unread_count: detail.unread_count ?? existing?.unread_count ?? 0,
-          merged_into_id: detail.merged_into_id ?? existing?.merged_into_id ?? null,
-        };
-        setSelectedConversation({ ...(existing || {}), ...fromDetail });
+        const existing = prev.find((c) => c.id === id);
         if (!existing) {
-          return [fromDetail, ...prev.filter((c) => c.id !== id)];
+          return [fromDetail, ...prev];
         }
         return prev.map((c) => (c.id === id ? { ...c, ...fromDetail } : c));
       });
 
-      setMessages(detail.messages || []);
+      const msgs = detail.messages || [];
+      setMessages(msgs);
       setAttachments(detail.attachments || []);
       setCustomFields(detail.custom_fields || []);
       setAssignmentHistory(detail.assignment_history || []);
@@ -439,8 +561,23 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
       setConversationLastReadAt(detail.user_last_read_at || detail.agent_last_read_at || null);
       setConversationLastReadMsgId(detail.last_read_message_id || null);
 
+      // Restore saved scroll position when returning to a conversation, else scroll to bottom
+      if (isSwitching) {
+        const savedScroll = scrollPositionsRef.current.get(id);
+        requestAnimationFrame(() => {
+          const el = messagesContainerRef.current;
+          if (!el) return;
+          if (savedScroll !== undefined) {
+            el.scrollTop = savedScroll;
+            isNearBottomRef.current = (el.scrollHeight - el.scrollTop - el.clientHeight) <= 150;
+          } else {
+            el.scrollTop = el.scrollHeight;
+            isNearBottomRef.current = true;
+          }
+        });
+      }
+
       // If conversation has unread messages, mark as read on server & clear unread_count locally
-      const msgs = detail.messages || [];
       const lastMsg = msgs.length > 0 ? msgs[msgs.length - 1] : null;
       if ((detail.unread_count ?? 0) > 0) {
         conversationApi.markAsRead(id, lastMsg?.id).catch(() => {});
@@ -448,8 +585,13 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
       }
     } catch (err) {
       if (seq === requestSeqRef.current) {
+        if (skeletonTimerRef.current) {
+          clearTimeout(skeletonTimerRef.current);
+          skeletonTimerRef.current = null;
+        }
+        setShowDetailSkeleton(false);
         const errorMessage = err instanceof Error ? err.message : 'Failed to load conversation';
-        setError(errorMessage);
+        setConversationError(errorMessage);
         console.error('[ThreePanelWorkspace] Failed to load conversation:', err);
       }
     } finally {
@@ -494,14 +636,40 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
     }
   }, [rightDetailsSection]);
 
-  // Open the conversation referenced by the URL (/agent/conversations/{id}) once.
+  // Open the conversation referenced by the URL (/agent/conversations/{id} or ?cid={id}) once on mount.
   const preselectDone = useRef(false);
   useEffect(() => {
     if (preselectDone.current || !preselectedId) return;
-    if (isLoading) return;
     preselectDone.current = true;
+    lastLoadedIdRef.current = preselectedId;
     loadConversation(preselectedId);
-  }, [preselectedId, isLoading, loadConversation]);
+  }, [preselectedId, loadConversation]);
+
+  // Handle browser Back/Forward navigation cleanly without remounting workspace
+  useEffect(() => {
+    const handlePopState = () => {
+      const match = window.location.pathname.match(/\/conversations\/(\d+)/);
+      const cidParam = new URLSearchParams(window.location.search).get('cid');
+      const targetId = match ? parseInt(match[1], 10) : cidParam ? parseInt(cidParam, 10) : null;
+      if (targetId && Number.isFinite(targetId)) {
+        if (activeConversationIdRef.current !== targetId) {
+          lastLoadedIdRef.current = targetId;
+          loadConversation(targetId);
+        }
+      } else {
+        activeConversationIdRef.current = null;
+        lastLoadedIdRef.current = null;
+        setSelectedConversation(null);
+        setMessages([]);
+        setAttachments([]);
+        setCustomFields([]);
+        setAssignmentHistory([]);
+        setLinkedConversations([]);
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [loadConversation]);
 
   // Global Note handlers
   const handleSaveGlobalNote = useCallback(async () => {
@@ -731,18 +899,22 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
     }
   }, []);
 
-  // Initial loads
+  // Load static reference data once on mount
   useEffect(() => {
-    loadConversations();
     loadCannedResponses();
     loadAgents();
-  }, [loadConversations, loadCannedResponses, loadAgents]);
+  }, [loadCannedResponses, loadAgents]);
+
+  // Load conversations whenever filters, queue, or page change
+  useEffect(() => {
+    loadConversations();
+  }, [loadConversations]);
 
   // Periodic background polling for new incoming conversations in queue/all chats
   useEffect(() => {
     const interval = setInterval(() => {
       loadConversations(false, true);
-    }, 4000);
+    }, 5000);
     return () => clearInterval(interval);
   }, [loadConversations]);
 
@@ -768,7 +940,11 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
   useEffect(() => {
     if (!selectedConversation || isLoadingConversation) return;
     const conversationId = selectedConversation.id;
+    let inFlight = false;
     const interval = setInterval(async () => {
+      if (inFlight) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      inFlight = true;
       try {
         if (activeConversationIdRef.current !== conversationId) return;
         const detail =
@@ -776,6 +952,7 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
             ? await adminApi.getConversation(conversationId)
             : await agentApi.getConversation(conversationId);
         if (activeConversationIdRef.current !== conversationId) return;
+        setIsReconnecting(false);
         setMessages((prev) => {
           if (
             prev.length === detail.messages.length &&
@@ -792,20 +969,13 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
           setLinkedConversations(detail.linked_conversations);
         }
       } catch {
-        // ignore transient polling failures
+        setIsReconnecting(true);
+      } finally {
+        inFlight = false;
       }
-    }, 15000);
+    }, 5000);
     return () => clearInterval(interval);
   }, [selectedConversation?.id, isLoadingConversation, userRole]);
-
-  // Handle initial conversation from URL
-  useEffect(() => {
-    const convId = params.id ? parseInt(Array.isArray(params.id) ? params.id[0] : params.id, 10) : null;
-    if (convId && (!selectedConversation || selectedConversation.id !== convId)) {
-      lastLoadedIdRef.current = convId;
-      loadConversation(convId);
-    }
-  }, [params.id, selectedConversation, loadConversation]);
 
   // Auto-scroll messages only when user is near bottom
   useEffect(() => {
@@ -815,13 +985,19 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
   }, [messages]);
 
   const handleSelectConversation = useCallback((conv: ConversationListItem) => {
+    if (activeConversationIdRef.current === conv.id && selectedConversation?.id === conv.id) {
+      return;
+    }
     lastLoadedIdRef.current = conv.id;
     setSelectedConversation(conv);
     loadConversation(conv.id);
-    // Update URL
+    // Update browser URL cleanly without triggering Next.js route unmount/remount
     const basePath = userRole === 'admin' ? '/admin' : '/agent';
-    router.push(`${basePath}/conversations/${conv.id}`);
-  }, [router, userRole, loadConversation]);
+    const targetUrl = `${basePath}/conversations/${conv.id}`;
+    if (typeof window !== 'undefined' && window.location.pathname !== targetUrl) {
+      window.history.pushState({ conversationId: conv.id }, '', targetUrl);
+    }
+  }, [userRole, loadConversation, selectedConversation?.id]);
 
   // Link & Merge handlers
   const handleLinkConversation = useCallback(async () => {
@@ -892,13 +1068,15 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
       lastLoadedIdRef.current = targetIdNum;
       await loadConversation(targetIdNum);
       const basePath = userRole === 'admin' ? '/admin' : '/agent';
-      router.push(`${basePath}/conversations/${targetIdNum}`);
+      if (typeof window !== 'undefined') {
+        window.history.replaceState({ conversationId: targetIdNum }, '', `${basePath}/conversations/${targetIdNum}`);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to merge conversations');
     } finally {
       setIsMerging(false);
     }
-  }, [selectedConversation, mergeTargetId, confirmCrossCustomer, confirmMergeExplicit, conversations, loadConversations, loadConversation, router, userRole]);
+  }, [selectedConversation, mergeTargetId, confirmCrossCustomer, confirmMergeExplicit, conversations, loadConversations, loadConversation, userRole]);
 
   const handleDeleteConversation = useCallback(async () => {
     if (!selectedConversation) return;
@@ -911,16 +1089,20 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
         await conversationApi.delete(selectedConversation.id);
       }
       setShowDeleteModal(false);
+      activeConversationIdRef.current = null;
+      lastLoadedIdRef.current = null;
       setSelectedConversation(null);
       await loadConversations();
-      const basePath = userRole === 'admin' ? '/admin' : '/agent';
-      router.push(basePath);
+      const basePath = userRole === 'admin' ? '/admin/conversations' : '/agent';
+      if (typeof window !== 'undefined') {
+        window.history.replaceState(null, '', basePath);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete conversation');
     } finally {
       setIsDeleting(false);
     }
-  }, [selectedConversation, userRole, user, loadConversations, router]);
+  }, [selectedConversation, userRole, user, loadConversations]);
 
   const handleQueueChange = useCallback((newQueue: QueueValue) => {
     setQueue(newQueue);
@@ -947,13 +1129,15 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
   }, []);
 
   const handleSendMessage = useCallback(async () => {
-    if (!messageInput.trim() || !selectedConversation) return;
+    if (!messageInput.trim() || !selectedConversation || sendingRef.current) return;
+    sendingRef.current = true;
     setIsSending(true);
+    const targetConvId = selectedConversation.id;
     try {
       const clientId = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
       const api = userRole === 'admin' ? adminApi : agentApi;
       const sentIsInternal = isInternal;
-      const newMsg = await api.sendMessage(selectedConversation.id, {
+      const newMsg = await api.sendMessage(targetConvId, {
         content: messageInput,
         is_internal: sentIsInternal,
         client_message_id: clientId,
@@ -962,22 +1146,24 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
       setMessages(prev => [...prev, newMsg]);
       setMessageInput('');
       setIsInternal(false);
+      draftsRef.current.delete(targetConvId);
 
       // 5-second undo window for customer-facing agent messages
       if (!sentIsInternal && newMsg && newMsg.id) {
         setUndoMessage({ id: newMsg.id, timeLeft: 5 });
       }
 
-      await loadConversation(selectedConversation.id);
-      await loadConversations();
+      await loadConversation(targetConvId, true);
+      await loadConversations(false, true);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to send message';
       setError(msg);
       if (msg.toLowerCase().includes('another agent') || msg.toLowerCase().includes('owned by')) {
-        await loadConversation(selectedConversation.id);
-        await loadConversations();
+        await loadConversation(targetConvId, true);
+        await loadConversations(false, true);
       }
     } finally {
+      sendingRef.current = false;
       setIsSending(false);
     }
   }, [messageInput, selectedConversation, isInternal, userRole, loadConversation, loadConversations]);
@@ -1170,7 +1356,7 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
   const aiCount = useMemo(() => conversations.filter(c => c.status === 'ai_handling').length, [conversations]);
   const meCount = useMemo(() => conversations.filter(c => c.assigned_agent_id === userId).length, [conversations, userId]);
   const otherAgentCount = useMemo(() => conversations.filter(c => c.assigned_agent_id && c.assigned_agent_id !== userId).length, [conversations, userId]);
-  const totalCount = conversations.length;
+  const totalCount = serverTotalCount || conversations.length;
 
   const firstUnreadIndex = useMemo(() => {
     if (!selectedConversation || (!conversationLastReadAt && !conversationLastReadMsgId)) {
@@ -1291,7 +1477,16 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
         <div className="flex flex-col flex-shrink-0 p-3 border-b border-slate-200 dark:border-slate-800">
           <div className="flex items-center justify-between w-full min-w-0">
             <div className="flex items-center gap-2 min-w-0 flex-1">
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-white truncate">{filteredConversations.length} Conversations</h2>
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-white truncate">{totalCount} Conversations</h2>
+              {isReconnecting && (
+                <span
+                  className="inline-flex items-center gap-1 rounded-full bg-amber-100 dark:bg-amber-900/40 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300 flex-shrink-0"
+                  title="Connection lost — reconnecting"
+                >
+                  <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" />
+                  Reconnecting…
+                </span>
+              )}
               {userRole === 'admin' ? (
                 <Badge variant="primary" className="text-xs flex-shrink-0">All</Badge>
               ) : (
@@ -1317,8 +1512,10 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
           <div className="mt-2.5">
             <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mb-1">
               <span className="font-semibold text-slate-700 dark:text-slate-300">View</span>
-              <span className="text-[11px] font-medium text-blue-600 dark:text-blue-400">
-                {filteredConversations.length} of {totalCount}
+              <span className="text-[11px] font-medium text-blue-600 dark:text-blue-400" data-testid="conversation-range">
+                {totalCount === 0
+                  ? '0 of 0'
+                  : `${(currentPage - 1) * pageSize + 1}–${Math.min((currentPage - 1) * pageSize + filteredConversations.length, totalCount)} of ${totalCount}`}
               </span>
             </div>
             <select
@@ -1593,6 +1790,76 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
             })
           )}
         </div>
+
+        {/* Pagination Footer */}
+        {totalCount > 0 && (
+          <div
+            className="flex items-center justify-between gap-2 px-3 py-2 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/80 flex-shrink-0 text-xs"
+            data-testid="conversation-pagination"
+          >
+            <span className="text-slate-500 dark:text-slate-400 tabular-nums">
+              {(currentPage - 1) * pageSize + 1}–{Math.min((currentPage - 1) * pageSize + filteredConversations.length, totalCount)} of {totalCount}
+            </span>
+            {totalPages > 1 && (
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCurrentPage((p) => Math.max(1, p - 1));
+                    if (conversationListRef.current) conversationListRef.current.scrollTop = 0;
+                  }}
+                  disabled={currentPage <= 1 || isLoading}
+                  className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed font-medium transition-colors"
+                  aria-label="Previous page"
+                >
+                  Prev
+                </button>
+                {Array.from({ length: totalPages }, (_, idx) => idx + 1)
+                  .filter((p) => p === 1 || p === totalPages || Math.abs(p - currentPage) <= 1)
+                  .reduce<(number | 'ellipsis')[]>((acc, p, idx, arr) => {
+                    if (idx > 0 && p - arr[idx - 1] > 1) acc.push('ellipsis');
+                    acc.push(p);
+                    return acc;
+                  }, [])
+                  .map((item, idx) =>
+                    item === 'ellipsis' ? (
+                      <span key={`e-${idx}`} className="px-1 text-slate-400">…</span>
+                    ) : (
+                      <button
+                        key={item}
+                        type="button"
+                        onClick={() => {
+                          setCurrentPage(item);
+                          if (conversationListRef.current) conversationListRef.current.scrollTop = 0;
+                        }}
+                        disabled={isLoading}
+                        aria-current={item === currentPage ? 'page' : undefined}
+                        className={`min-w-[26px] px-1.5 py-1 rounded border text-center font-medium tabular-nums transition-colors ${
+                          item === currentPage
+                            ? 'border-blue-600 bg-blue-600 text-white'
+                            : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
+                        }`}
+                      >
+                        {item}
+                      </button>
+                    )
+                  )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCurrentPage((p) => Math.min(totalPages, p + 1));
+                    if (conversationListRef.current) conversationListRef.current.scrollTop = 0;
+                  }}
+                  disabled={currentPage >= totalPages || isLoading}
+                  className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed font-medium transition-colors"
+                  aria-label="Next page"
+                >
+                  Next
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </aside>
 
       {/* Center Panel: Conversation Detail */}
@@ -2005,10 +2272,50 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
                 }
               }}
             >
-              {isLoadingConversation && messages.length === 0 ? (
-                <div className="flex items-center justify-center h-32 text-slate-500 dark:text-slate-400">
-                  <div className="animate-spin rounded-full h-6 w-6 border-2 border-blue-600 border-t-transparent"></div>
+              {conversationError && messages.length === 0 ? (
+                <div className="flex flex-col items-center justify-center h-48 text-center px-4">
+                  <div className="w-12 h-12 rounded-full bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center mb-3">
+                    <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                    </svg>
+                  </div>
+                  <p className="text-sm font-semibold text-slate-900 dark:text-white">Failed to load messages</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-sm">{conversationError}</p>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="mt-3"
+                    onClick={() => loadConversation(selectedConversation.id)}
+                  >
+                    Retry
+                  </Button>
                 </div>
+              ) : isLoadingConversation && messages.length === 0 ? (
+                showDetailSkeleton ? (
+                  <div className="space-y-4 animate-pulse py-2" aria-label="Loading conversation">
+                    <div className="flex items-start gap-3">
+                      <div className="w-8 h-8 rounded-full bg-slate-200 dark:bg-slate-800 flex-shrink-0" />
+                      <div className="space-y-2 flex-1 max-w-md">
+                        <div className="h-3 w-24 bg-slate-200 dark:bg-slate-800 rounded" />
+                        <div className="h-14 bg-slate-200 dark:bg-slate-800 rounded-xl" />
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-3 justify-end">
+                      <div className="space-y-2 flex-1 max-w-md flex flex-col items-end">
+                        <div className="h-3 w-20 bg-slate-200 dark:bg-slate-800 rounded" />
+                        <div className="h-12 w-3/4 bg-blue-100 dark:bg-blue-900/30 rounded-xl" />
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-3">
+                      <div className="w-8 h-8 rounded-full bg-slate-200 dark:bg-slate-800 flex-shrink-0" />
+                      <div className="space-y-2 flex-1 max-w-sm">
+                        <div className="h-10 bg-slate-200 dark:bg-slate-800 rounded-xl" />
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="h-32" />
+                )
               ) : messages.length === 0 ? (
                 <div className="flex flex-col items-center justify-center h-32 text-slate-500 dark:text-slate-400">
                   <div className="w-16 h-16 rounded-full bg-slate-200 dark:bg-slate-800 flex items-center justify-center text-2xl mb-4">
@@ -2028,9 +2335,13 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
                   {selectedConversation.status === 'ai_handling' && (
                     <div className="rounded-lg border border-purple-200 bg-purple-50/90 p-3.5 dark:border-purple-800 dark:bg-purple-950/40 text-purple-900 dark:text-purple-100 flex items-center justify-between gap-3 shadow-xs">
                       <div className="flex items-center gap-2.5">
-                        <span className="text-xl">🤖</span>
+                        <div className="w-8 h-8 rounded-lg bg-purple-100 dark:bg-purple-900/60 text-purple-600 dark:text-purple-300 flex items-center justify-center flex-shrink-0">
+                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+                          </svg>
+                        </div>
                         <div>
-                          <p className="text-xs font-semibold">AI First Line Active</p>
+                          <p className="text-xs font-semibold">AI Assistant Active</p>
                           <p className="text-xs text-purple-700 dark:text-purple-300">
                             The AI Assistant is currently handling this conversation. You can take over at any time.
                           </p>

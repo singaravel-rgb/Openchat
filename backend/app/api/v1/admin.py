@@ -1,7 +1,8 @@
+import math
 from datetime import datetime
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import func, and_, or_, exists
 from sqlalchemy.orm import Session
 
@@ -437,8 +438,9 @@ def reject_agent(
     }
 
 
-@router.get("/conversations", response_model=list[ConversationListItem])
+@router.get("/conversations")
 def list_all_conversations_admin(
+    response: Response,
     status_filter: Optional[str] = Query(None, alias="status"),
     agent_id: Optional[int] = Query(None),
     customer_id: Optional[int] = Query(None),
@@ -450,10 +452,17 @@ def list_all_conversations_admin(
     q: Optional[str] = Query(None),
     limit: int = Query(50, le=200, ge=1),
     offset: int = Query(0, ge=0),
+    page: Optional[int] = Query(None, ge=1),
+    page_size: Optional[int] = Query(None, ge=1, le=200),
+    paginated: bool = Query(False),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
-    items, _ = list_conversations_query(
+    effective_limit = page_size if page_size is not None else limit
+    effective_offset = (page - 1) * effective_limit if page is not None else offset
+    effective_page = page if page is not None else (effective_offset // effective_limit) + 1
+
+    items, total_count = list_conversations_query(
         db,
         viewer=current_user,
         status_filter=status_filter,
@@ -465,10 +474,23 @@ def list_all_conversations_admin(
         tag=tag,
         sort_by=sort_by,
         q=q,
-        limit=limit,
-        offset=offset,
+        limit=effective_limit,
+        offset=effective_offset,
     )
-    return [build_conversation_list_item(db, c, viewer=current_user) for c in items]
+    built_items = [build_conversation_list_item(db, c, viewer=current_user) for c in items]
+    response.headers["X-Total-Count"] = str(total_count)
+    response.headers["X-Page"] = str(effective_page)
+    response.headers["X-Page-Size"] = str(effective_limit)
+
+    if paginated:
+        return {
+            "items": built_items,
+            "total_count": total_count,
+            "page": effective_page,
+            "page_size": effective_limit,
+            "total_pages": max(1, math.ceil(total_count / effective_limit)),
+        }
+    return built_items
 
 
 @router.get("/conversations/{conversation_id}", response_model=ConversationDetail)

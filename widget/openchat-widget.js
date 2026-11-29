@@ -463,23 +463,12 @@
   }
 
   function getWidgetStatusBadge(status) {
-    var s = (status || 'open').toLowerCase();
-    var label = 'Open';
-    var style = 'background:#e0f2fe;color:#0369a1;border:1px solid #bae6fd;'; // Open: Sky/Cyan
+    var s = (status || '').toLowerCase();
     if (s === 'resolved') {
-      label = 'Resolved';
-      style = 'background:#dcfce7;color:#166534;border:1px solid #bbf7d0;'; // Resolved: Green
-    } else if (s === 'pending' || s === 'waiting_on_customer' || s === 'on_hold') {
-      label = 'Pending';
-      style = 'background:#fef3c7;color:#92400e;border:1px solid #fde68a;'; // Pending: Amber/Orange
-    } else if (s === 'assigned' || s === 'human_handling' || s === 'ai_handling') {
-      label = 'Active';
-      style = 'background:#dbeafe;color:#1e40af;border:1px solid #bfdbfe;'; // Active: Blue (do not expose internal AI/assignment status)
-    } else if (s === 'closed') {
-      label = 'Closed';
-      style = 'background:#f1f5f9;color:#475569;border:1px solid #e2e8f0;'; // Closed: Slate/Gray
+      return '<span style="font-size:10px;padding:2px 8px;border-radius:9999px;font-weight:600;background:#dcfce7;color:#166534;border:1px solid #bbf7d0;">Resolved</span>';
     }
-    return '<span style="font-size:10px;padding:2px 8px;border-radius:9999px;font-weight:600;' + style + '">' + esc(label) + '</span>';
+    // Unresolved or internal operational statuses must not be exposed to customers
+    return '';
   }
 
   async function startConversation(initialMessage) {
@@ -768,8 +757,7 @@
           if (state.conversations && state.conversations.length) {
             panel += '<div class="ocw-list">';
             state.conversations.forEach(function (c) {
-              var badge = '';
-              if (c.status) badge = '<span class="ocw-badge">' + esc(c.status) + '</span>';
+              var badge = getWidgetStatusBadge(c.status);
               panel += '<button data-id="' + c.id + '"><strong>' + esc(c.subject || 'Conversation') + '</strong>' + badge + '<div style="font-size:11px;color:#64748b;margin-top:2px">' + esc(c.last_message || 'No messages yet') + '</div></button>';
             });
             panel += '</div>';

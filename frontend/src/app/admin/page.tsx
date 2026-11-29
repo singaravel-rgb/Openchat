@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { adminApi } from '@/lib/api';
+import { adminApi, businessHoursApi } from '@/lib/api';
 import { Card, CardContent } from '@/components/Card';
 import { Badge } from '@/components/Badge';
 import { Button } from '@/components/Button';
+import { formatActivityTimestamp } from '@/lib/dateFormat';
 import type { AdminStats, ConversationListItem } from '@/lib/types';
 
 interface WidgetVisibility {
@@ -31,6 +32,15 @@ export default function AdminDashboardPage() {
   const [evalResult, setEvalResult] = useState<string | null>(null);
   const [showCustomizeModal, setShowCustomizeModal] = useState(false);
   const [widgets, setWidgets] = useState<WidgetVisibility>(DEFAULT_WIDGET_VISIBILITY);
+  const [appTimezone, setAppTimezone] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    businessHoursApi.checkOpen()
+      .then((res) => {
+        if (res?.timezone) setAppTimezone(res.timezone);
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     try {
@@ -376,10 +386,10 @@ export default function AdminDashboardPage() {
                       </div>
                       <div className="text-right flex-shrink-0">
                         <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                          {c.assigned_agent_name || (c.status === 'ai_handling' ? '🤖 AI Bot' : 'Unassigned')}
+                          {c.assigned_agent_name || (c.status === 'ai_handling' ? 'AI Assistant' : 'Unassigned')}
                         </p>
-                        <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5">
-                          {new Date(c.last_message_at || c.updated_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5 tabular-nums">
+                          {formatActivityTimestamp(c.last_message_at || c.updated_at, appTimezone)}
                         </p>
                       </div>
                     </Link>
