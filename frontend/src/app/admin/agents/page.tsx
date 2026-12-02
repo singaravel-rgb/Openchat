@@ -21,40 +21,85 @@ export default function AdminAgentsPage() {
   const [newAgentPassword, setNewAgentPassword] = useState('');
   const [newAgentMax, setNewAgentMax] = useState(5);
   const [isCreating, setIsCreating] = useState(false);
-  const [resetModalData, setResetModalData] = useState<{ agentName: string; resetUrl: string; copied: boolean } | null>(null);
+  const [resetModalData, setResetModalData] = useState<{
+    agentName: string;
+    agentEmail: string;
+    resetUrl: string;
+    copied: boolean;
+    emailSent?: boolean;
+    emailStatus?: string;
+  } | null>(null);
+  const [confirmResetAgent, setConfirmResetAgent] = useState<AdminAgent | null>(null);
   const [resettingId, setResettingId] = useState<number | null>(null);
   const [togglingActiveId, setTogglingActiveId] = useState<number | null>(null);
+  const [deactivateTarget, setDeactivateTarget] = useState<AdminAgent | null>(null);
+  const [isDeletingPermanent, setIsDeletingPermanent] = useState(false);
 
   const handleToggleActive = async (agent: AdminAgent) => {
     if (agent.is_active) {
-      const ok = window.confirm(
-        `Deactivate ${agent.full_name}? They will be signed out immediately, prevented from logging in, and any active conversations will be safely reassigned or returned to the queue.`
-      );
-      if (!ok) return;
+      setDeactivateTarget(agent);
+      return;
     }
     setTogglingActiveId(agent.id);
     setError(null);
     try {
-      const updated = await adminApi.updateUser(agent.id, { is_active: !agent.is_active });
+      const updated = await adminApi.updateUser(agent.id, { is_active: true });
+      setAgents((prev) =>
+        prev.map((a) =>
+          a.id === agent.id ? { ...a, is_active: updated.is_active } : a
+        )
+      );
+      adminApi.listAgents().then(setAgents).catch(() => {});
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to activate agent');
+    } finally {
+      setTogglingActiveId(null);
+    }
+  };
+
+  const handleDeactivateForNow = async () => {
+    if (!deactivateTarget) return;
+    const agent = deactivateTarget;
+    setTogglingActiveId(agent.id);
+    setError(null);
+    try {
+      const updated = await adminApi.updateUser(agent.id, { is_active: false });
       setAgents((prev) =>
         prev.map((a) =>
           a.id === agent.id
             ? {
                 ...a,
                 is_active: updated.is_active,
-                is_available: updated.is_active ? a.is_available : false,
-                availability_status: updated.is_active ? a.availability_status : 'offline',
-                effective_status: updated.is_active ? a.effective_status : 'offline',
-                active_conversations: updated.is_active ? a.active_conversations : 0,
+                is_available: false,
+                availability_status: 'offline',
+                effective_status: 'offline',
+                active_conversations: 0,
               }
             : a
         )
       );
+      setDeactivateTarget(null);
       adminApi.listAgents().then(setAgents).catch(() => {});
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update agent status');
+      setError(err instanceof Error ? err.message : 'Failed to deactivate agent');
     } finally {
       setTogglingActiveId(null);
+    }
+  };
+
+  const handleDeactivateAndDelete = async () => {
+    if (!deactivateTarget) return;
+    const agent = deactivateTarget;
+    setIsDeletingPermanent(true);
+    setError(null);
+    try {
+      await adminApi.deleteUser(agent.id);
+      setAgents((prev) => prev.filter((a) => a.id !== agent.id));
+      setDeactivateTarget(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to permanently delete agent');
+    } finally {
+      setIsDeletingPermanent(false);
     }
   };
 
@@ -118,8 +163,17 @@ export default function AdminAgentsPage() {
     try {
       const res = await adminApi.resetUserPassword(agent.id);
       const origin = typeof window !== 'undefined' ? window.location.origin : '';
-      const fullUrl = res.reset_url || `${origin}/reset-password?token=${res.reset_token}`;
-      setResetModalData({ agentName: agent.full_name, resetUrl: fullUrl, copied: false });
+      const rawUrl = res.reset_url || `/reset-password?token=${res.reset_token}`;
+      const fullUrl = rawUrl.startsWith('http') ? rawUrl : `${origin}${rawUrl}`;
+      setConfirmResetAgent(null);
+      setResetModalData({
+        agentName: agent.full_name,
+        agentEmail: agent.email,
+        resetUrl: fullUrl,
+        copied: false,
+        emailSent: res.email_sent,
+        emailStatus: res.email_status,
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to generate reset link');
     } finally {
@@ -278,10 +332,10 @@ export default function AdminAgentsPage() {
                             variant="ghost"
                             size="sm"
                             className="text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-900/20"
-                            onClick={() => handleResetPassword(agent)}
+                            onClick={() => setConfirmResetAgent(agent)}
                             disabled={resettingId === agent.id}
                           >
-                            {resettingId === agent.id ? 'Generating...' : 'Reset Password'}
+                            {resettingId === agent.id ? 'Sending...' : 'Reset Password'}
                           </Button>
                           <Button
                             variant="ghost"
@@ -400,19 +454,84 @@ export default function AdminAgentsPage() {
         </div>
       )}
 
+      {/* Confirm Reset Password Modal */}
+      {confirmResetAgent && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <Card className="w-full max-w-md shadow-xl">
+            <CardHeader className="flex flex-row items-center justify-between">
+              <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
+                Reset Password
+              </h3>
+              <button
+                type="button"
+                onClick={() => setConfirmResetAgent(null)}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-lg leading-none"
+                aria-label="Close"
+              >
+                ✕
+              </button>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <p className="text-sm text-slate-600 dark:text-slate-300">
+                Generate and email a single-use password reset link to{' '}
+                <strong>{confirmResetAgent.full_name}</strong> ({confirmResetAgent.email})?
+                Any previous unused reset links for this user will be invalidated.
+              </p>
+              <div className="flex justify-end gap-2 pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setConfirmResetAgent(null)}
+                  disabled={resettingId === confirmResetAgent.id}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  onClick={() => handleResetPassword(confirmResetAgent)}
+                  disabled={resettingId === confirmResetAgent.id}
+                >
+                  {resettingId === confirmResetAgent.id ? 'Sending...' : 'Send Reset Link'}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
       {/* Admin Password Reset Link Modal */}
       {resetModalData && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <Card className="w-full max-w-lg shadow-xl">
-            <CardHeader>
+            <CardHeader className="flex flex-row items-center justify-between">
               <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
                 Password Reset Link Generated
               </h3>
+              <button
+                type="button"
+                onClick={() => setResetModalData(null)}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-lg leading-none"
+                aria-label="Close"
+              >
+                ✕
+              </button>
             </CardHeader>
             <CardContent className="space-y-4">
               <p className="text-sm text-slate-600 dark:text-slate-300">
                 A secure single-use password reset link for <strong>{resetModalData.agentName}</strong> has been generated (valid for 30 minutes).
               </p>
+              <div
+                className={`rounded-lg border px-3 py-2 text-xs font-medium ${
+                  resetModalData.emailSent
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                    : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
+                }`}
+              >
+                {resetModalData.emailSent
+                  ? `Reset email sent to ${resetModalData.agentEmail}.`
+                  : `Email was not delivered (${resetModalData.emailStatus || 'SMTP not configured'}). Please copy and share the reset link below.`}
+              </div>
               <div>
                 <label className="block text-xs font-medium text-slate-500 mb-1">
                   Reset URL
@@ -437,9 +556,82 @@ export default function AdminAgentsPage() {
                   </Button>
                 </div>
               </div>
-              <div className="flex justify-end pt-2">
+              <div className="flex justify-end gap-2 pt-2">
+                <Button variant="outline" onClick={() => setResetModalData(null)}>
+                  Cancel
+                </Button>
                 <Button variant="primary" onClick={() => setResetModalData(null)}>
                   Done
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* Deactivate / Delete Agent Options Modal */}
+      {deactivateTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <Card className="w-full max-w-md shadow-xl">
+            <CardHeader className="flex flex-row items-center justify-between">
+              <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
+                Deactivate {deactivateTarget.full_name}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setDeactivateTarget(null)}
+                disabled={togglingActiveId !== null || isDeletingPermanent}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-lg leading-none"
+                aria-label="Close"
+              >
+                ✕
+              </button>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <p className="text-sm text-slate-600 dark:text-slate-300">
+                Choose how you want to deactivate <strong>{deactivateTarget.email}</strong>. Active conversations will be safely unassigned or returned to the queue.
+              </p>
+
+              <div className="space-y-2.5">
+                <button
+                  type="button"
+                  onClick={handleDeactivateForNow}
+                  disabled={togglingActiveId !== null || isDeletingPermanent}
+                  data-testid="deactivate-for-now-btn"
+                  className="w-full text-left rounded-xl border border-amber-200 bg-amber-50/70 hover:bg-amber-50 p-3.5 transition-colors dark:border-amber-800/60 dark:bg-amber-950/30 disabled:opacity-50"
+                >
+                  <div className="text-sm font-semibold text-amber-900 dark:text-amber-200">
+                    {togglingActiveId === deactivateTarget.id ? 'Deactivating...' : 'Deactivate for now'}
+                  </div>
+                  <div className="text-xs text-amber-700 dark:text-amber-300 mt-0.5">
+                    Signs them out immediately and blocks login, while keeping their account and history so you can reactivate them later.
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleDeactivateAndDelete}
+                  disabled={togglingActiveId !== null || isDeletingPermanent}
+                  data-testid="deactivate-delete-permanently-btn"
+                  className="w-full text-left rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-50 p-3.5 transition-colors dark:border-rose-800/60 dark:bg-rose-950/30 disabled:opacity-50"
+                >
+                  <div className="text-sm font-semibold text-rose-900 dark:text-rose-200">
+                    {isDeletingPermanent ? 'Deleting permanently...' : 'Deactivate & delete permanently'}
+                  </div>
+                  <div className="text-xs text-rose-700 dark:text-rose-300 mt-0.5">
+                    Permanently removes this agent account from OpenChat. Past customer conversations and messages are preserved.
+                  </div>
+                </button>
+              </div>
+
+              <div className="flex justify-end pt-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setDeactivateTarget(null)}
+                  disabled={togglingActiveId !== null || isDeletingPermanent}
+                >
+                  Cancel
                 </Button>
               </div>
             </CardContent>

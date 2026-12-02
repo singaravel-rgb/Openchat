@@ -104,9 +104,15 @@ export default function AdminUsersPage() {
       });
 
       setInvitations((prev) => [created, ...prev]);
-      const link = `${window.location.origin}/accept-invitation?token=${created.token}`;
+      const link = created.invite_url && created.invite_url.startsWith('http')
+        ? created.invite_url
+        : `${window.location.origin}/accept-invitation?token=${created.token}`;
       setInviteSuccessLink(link);
-      setSuccessMsg(`Invitation created for ${created.email}.`);
+      setSuccessMsg(
+        created.email_sent
+          ? `Invitation emailed to ${created.email}.`
+          : `Invitation created for ${created.email} (email not delivered: ${created.email_status || 'SMTP not configured'} — share the link manually).`
+      );
       setInviteEmail('');
       setInviteFullName('');
       setInviteRole('agent');

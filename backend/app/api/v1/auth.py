@@ -196,7 +196,8 @@ def inspect_invitation(
         )
 
     now = datetime.now(timezone.utc)
-    is_expired = inv.expires_at < now
+    inv_exp = inv.expires_at if inv.expires_at.tzinfo else inv.expires_at.replace(tzinfo=timezone.utc)
+    is_expired = inv_exp < now
     if is_expired:
         inv.status = "expired"
         db.commit()
@@ -229,7 +230,8 @@ def accept_invitation(
         )
 
     now = datetime.now(timezone.utc)
-    if inv.expires_at < now:
+    inv_exp = inv.expires_at if inv.expires_at.tzinfo else inv.expires_at.replace(tzinfo=timezone.utc)
+    if inv_exp < now:
         inv.status = "expired"
         db.commit()
         raise HTTPException(

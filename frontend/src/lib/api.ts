@@ -472,10 +472,15 @@ export const adminApi = {
     }),
 
   resetUserPassword: (userId: number) =>
-    fetchApi<{ message: string; reset_token?: string; reset_url?: string; expires_at?: string }>(
+    fetchApi<{ message: string; reset_token?: string; reset_url?: string; expires_at?: string; email_sent?: boolean; email_status?: string }>(
       `/admin/users/${userId}/reset-password`,
       { method: 'POST' }
     ),
+
+  deleteUser: (userId: number) =>
+    fetchApi<{ message: string }>(`/admin/users/${userId}`, {
+      method: 'DELETE',
+    }),
 
   listAgents: () => fetchApi<AdminAgent[]>('/admin/agents'),
 

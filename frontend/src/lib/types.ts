@@ -53,6 +53,9 @@ export interface UserInvitation {
   created_at: string;
   accepted_at?: string | null;
   invited_by?: UserSummary | null;
+  invite_url?: string | null;
+  email_sent?: boolean;
+  email_status?: string;
 }
 
 export interface Token {

@@ -53,6 +53,9 @@ class UserInvitationResponse(BaseModel):
     created_at: datetime
     accepted_at: datetime | None = None
     invited_by: UserSummary | None = None
+    invite_url: str | None = None
+    email_sent: bool = False
+    email_status: str = "not_attempted"
 
 
 class UserUpdateRequest(BaseModel):

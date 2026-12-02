@@ -77,3 +77,5 @@ class AdminPasswordResetResponse(BaseModel):
     reset_token: Optional[str] = None
     reset_url: Optional[str] = None
     expires_at: Optional[datetime] = None
+    email_sent: bool = False
+    email_status: str = "not_attempted"

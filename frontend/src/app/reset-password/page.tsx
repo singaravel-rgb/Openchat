@@ -70,7 +70,7 @@ function ResetPasswordContent() {
       const res = await fetch('/api/v1/auth/reset-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, new_password: newPassword }),
+        body: JSON.stringify({ token, password: newPassword, confirm_password: confirmPassword }),
       });
       const data = await res.json();
       if (!res.ok) {

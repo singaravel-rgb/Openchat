@@ -1,11 +1,12 @@
 import hashlib
 import json
+import os
 import secrets
 import time
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import or_, func
 from sqlalchemy.orm import Session
 
@@ -26,12 +27,45 @@ from app.schemas.user_management import (
     UserUpdateRequest,
     UserSummary,
 )
+from app.services.email_service import send_email_with_status
 
 router = APIRouter(prefix="/admin/users", tags=["User Management"])
 
 
 def require_admin_or_super(current_user: User = Depends(require_roles("admin", "super_admin"))) -> User:
     return current_user
+
+
+def _resolve_frontend_base_url(request: Request | None) -> str:
+    env_url = os.environ.get("FRONTEND_URL", "").strip().rstrip("/")
+    if env_url:
+        return env_url
+    if request is not None:
+        origin = (request.headers.get("origin") or "").strip().rstrip("/")
+        if origin:
+            return origin
+        referer = (request.headers.get("referer") or "").strip()
+        if referer:
+            from urllib.parse import urlparse
+            parsed = urlparse(referer)
+            if parsed.scheme and parsed.netloc:
+                return f"{parsed.scheme}://{parsed.netloc}"
+        forwarded_host = (request.headers.get("x-forwarded-host") or "").strip()
+        forwarded_proto = (request.headers.get("x-forwarded-proto") or "https").strip()
+        if forwarded_host:
+            return f"{forwarded_proto}://{forwarded_host}"
+        base = str(request.base_url).rstrip("/")
+        if base:
+            return base
+    return ""
+
+
+def _build_invitation_response(inv: UserInvitation, invite_url: str, email_sent: bool, email_status: str) -> UserInvitationResponse:
+    resp = UserInvitationResponse.model_validate(inv)
+    resp.invite_url = invite_url
+    resp.email_sent = email_sent
+    resp.email_status = email_status
+    return resp
 
 
 @router.get("", response_model=List[UserDetailResponse])
@@ -70,6 +104,7 @@ def list_users(
 @router.post("/invite", response_model=UserInvitationResponse, status_code=status.HTTP_201_CREATED)
 def invite_user(
     payload: UserInviteRequest,
+    request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin_or_super),
 ):
@@ -136,7 +171,24 @@ def invite_user(
     db.commit()
     db.refresh(invitation)
 
-    return invitation
+    base_url = _resolve_frontend_base_url(request)
+    invite_url = f"{base_url}/accept-invitation?token={invitation.token}" if base_url else f"/accept-invitation?token={invitation.token}"
+    email_sent, email_status = send_email_with_status(
+        to_email=invitation.email,
+        subject="You're invited to join OpenChat",
+        body=(
+            f"Hello,\n\n{current_user.full_name} has invited you to join OpenChat as a {invitation.role.replace('_', ' ').title()}.\n\n"
+            f"Click the link below to set your password and activate your account (valid for 7 days):\n{invite_url}\n"
+        ),
+        html_body=(
+            f"<p>Hello,</p>"
+            f"<p><strong>{current_user.full_name}</strong> has invited you to join <strong>OpenChat</strong> as a <strong>{invitation.role.replace('_', ' ').title()}</strong>.</p>"
+            f"<p><a href=\"{invite_url}\" style=\"display:inline-block;padding:10px 18px;background:#243B8A;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:600;\">Accept Invitation &amp; Set Password</a></p>"
+            f"<p style=\"font-size:12px;color:#64748B;\">Or copy this link into your browser: {invite_url}<br/>This link is valid for 7 days.</p>"
+        ),
+    )
+
+    return _build_invitation_response(invitation, invite_url, email_sent, email_status)
 
 
 @router.get("/invitations", response_model=List[UserInvitationResponse])
@@ -152,6 +204,7 @@ def list_invitations(
 @router.post("/invitations/{invitation_id}/resend", response_model=UserInvitationResponse)
 def resend_invitation(
     invitation_id: int,
+    request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin_or_super),
 ):
@@ -183,7 +236,24 @@ def resend_invitation(
     db.commit()
     db.refresh(inv)
 
-    return inv
+    base_url = _resolve_frontend_base_url(request)
+    invite_url = f"{base_url}/accept-invitation?token={inv.token}" if base_url else f"/accept-invitation?token={inv.token}"
+    email_sent, email_status = send_email_with_status(
+        to_email=inv.email,
+        subject="Reminder: Your OpenChat Invitation",
+        body=(
+            f"Hello,\n\nYour OpenChat invitation has been resent by {current_user.full_name}.\n\n"
+            f"Click the link below to set your password and activate your account (valid for 7 days):\n{invite_url}\n"
+        ),
+        html_body=(
+            f"<p>Hello,</p>"
+            f"<p>Your <strong>OpenChat</strong> invitation has been resent by <strong>{current_user.full_name}</strong>.</p>"
+            f"<p><a href=\"{invite_url}\" style=\"display:inline-block;padding:10px 18px;background:#243B8A;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:600;\">Accept Invitation &amp; Set Password</a></p>"
+            f"<p style=\"font-size:12px;color:#64748B;\">Or copy this link into your browser: {invite_url}<br/>This link is valid for 7 days.</p>"
+        ),
+    )
+
+    return _build_invitation_response(inv, invite_url, email_sent, email_status)
 
 
 @router.delete("/invitations/{invitation_id}")
@@ -365,6 +435,7 @@ def update_user(
 @router.post("/{user_id}/reset-password", response_model=AdminPasswordResetResponse)
 def admin_initiate_password_reset(
     user_id: int,
+    request: Request,
     current_user: User = Depends(require_admin_or_super),
     db: Session = Depends(get_db),
 ):
@@ -413,22 +484,156 @@ def admin_initiate_password_reset(
     db.add(audit)
     db.commit()
 
-    reset_link = f"/reset-password?token={raw_token}"
-    try:
-        from app.services.email_service import send_email
-        send_email(
-            to_email=target_user.email,
-            subject="Password Reset Requested by Administrator",
-            body=f"Hello {target_user.full_name},\n\nAn administrator has initiated a password reset for your account. Please use this link to set a new password:\n{reset_link}\n\nThis link is valid for 30 minutes.",
-        )
-    except Exception:
-        pass
+    base_url = _resolve_frontend_base_url(request)
+    reset_link = f"{base_url}/reset-password?token={raw_token}" if base_url else f"/reset-password?token={raw_token}"
+    email_sent, email_status = send_email_with_status(
+        to_email=target_user.email,
+        subject="OpenChat Password Reset Requested by Administrator",
+        body=(
+            f"Hello {target_user.full_name},\n\n"
+            f"An administrator has initiated a password reset for your OpenChat account. "
+            f"Please use this link to set a new password (valid for 30 minutes):\n{reset_link}\n"
+        ),
+        html_body=(
+            f"<p>Hello {target_user.full_name},</p>"
+            f"<p>An administrator has initiated a password reset for your <strong>OpenChat</strong> account.</p>"
+            f"<p><a href=\"{reset_link}\" style=\"display:inline-block;padding:10px 18px;background:#243B8A;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:600;\">Reset Password</a></p>"
+            f"<p style=\"font-size:12px;color:#64748B;\">Or copy this link into your browser: {reset_link}<br/>This link is valid for 30 minutes.</p>"
+        ),
+    )
 
+    msg = (
+        f"Password reset link generated and emailed to {target_user.email}."
+        if email_sent
+        else f"Password reset link generated for {target_user.email} (email not delivered: {email_status})."
+    )
     return {
-        "message": f"Password reset link generated and sent to {target_user.email}.",
+        "message": msg,
         "reset_token": raw_token,
         "reset_url": reset_link,
         "expires_at": expires_at,
+        "email_sent": email_sent,
+        "email_status": email_status,
     }
+
+
+@router.delete("/{user_id}")
+def delete_user_permanently(
+    user_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin_or_super),
+):
+    """
+    Permanently deactivate and delete a staff user account.
+    Safely unassigns active conversations, preserves message history, and enforces RBAC.
+    """
+    target_user = db.query(User).filter(User.id == user_id).first()
+    if not target_user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+
+    if target_user.id == current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You cannot permanently delete your own account.",
+        )
+
+    is_super = current_user.role in (UserRole.SUPER_ADMIN, "super_admin")
+    if target_user.role == "super_admin" and not is_super:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only a Super Admin can delete a Super Admin account.",
+        )
+
+    if target_user.role == "super_admin" and target_user.is_active:
+        other_active_super = (
+            db.query(User)
+            .filter(User.role == "super_admin", User.is_active == True, User.id != target_user.id)
+            .count()
+        )
+        if other_active_super == 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cannot delete the last active Super Admin.",
+            )
+
+    # Revoke active sessions immediately
+    try:
+        if redis_client:
+            redis_client.set(f"revoked_user:{target_user.id}", str(time.time()), ex=86400)
+    except Exception:
+        pass
+
+    # Deactivate & take offline first so reassignment excludes target_user
+    target_user.is_active = False
+    if target_user.agent_profile:
+        target_user.agent_profile.is_available = False
+        target_user.agent_profile.availability_status = "offline"
+        target_user.agent_profile.active_conversations = 0
+    db.flush()
+
+    from app.core.enums import ConversationStatus
+    from app.models.conversation import Conversation
+    from app.models.knowledge import Article
+    from app.models.message import Message
+    from app.models.notification import Notification
+    from app.models.team import user_team_membership
+    from app.services.assignment_service import assign_conversation_to_agent
+
+    # Safely unassign active conversations
+    active_convs = (
+        db.query(Conversation)
+        .filter(
+            Conversation.assigned_agent_id == target_user.id,
+            Conversation.status.notin_([ConversationStatus.RESOLVED, ConversationStatus.CLOSED, ConversationStatus.MERGED]),
+        )
+        .all()
+    )
+    for conv in active_convs:
+        conv.assigned_agent_id = None
+        if conv.status == ConversationStatus.ASSIGNED:
+            conv.status = ConversationStatus.OPEN
+        try:
+            assign_conversation_to_agent(db, conv, send_email_alert=False)
+        except Exception:
+            conv.assigned_agent_id = None
+            if conv.status == ConversationStatus.ASSIGNED:
+                conv.status = ConversationStatus.OPEN
+
+    # Nullify/reassign non-cascading or RESTRICT foreign keys
+    db.query(Conversation).filter(Conversation.assigned_agent_id == target_user.id).update(
+        {Conversation.assigned_agent_id: None}, synchronize_session=False
+    )
+    db.query(Article).filter(Article.author_id == target_user.id).update(
+        {Article.author_id: current_user.id}, synchronize_session=False
+    )
+    db.query(Message).filter(Message.sender_id == target_user.id).update(
+        {Message.sender_id: None}, synchronize_session=False
+    )
+    db.query(User).filter(User.created_by_id == target_user.id).update(
+        {User.created_by_id: None}, synchronize_session=False
+    )
+    db.query(User).filter(User.last_role_changed_by_id == target_user.id).update(
+        {User.last_role_changed_by_id: None}, synchronize_session=False
+    )
+    db.query(Notification).filter(Notification.user_id == target_user.id).delete(synchronize_session=False)
+    db.query(PasswordResetToken).filter(PasswordResetToken.user_id == target_user.id).delete(synchronize_session=False)
+    db.execute(user_team_membership.delete().where(user_team_membership.c.user_id == target_user.id))
+
+    deleted_email = target_user.email
+    deleted_role = target_user.role
+    deleted_id = target_user.id
+
+    audit = AuditLog(
+        user_id=current_user.id,
+        action="user.deleted_permanently",
+        resource_type="user",
+        resource_id=deleted_id,
+        details=json.dumps({"email": deleted_email, "role": deleted_role, "deleted_by": current_user.email}),
+    )
+    db.add(audit)
+    db.delete(target_user)
+    db.commit()
+
+    return {"message": f"User {deleted_email} has been permanently deleted."}
 
 
