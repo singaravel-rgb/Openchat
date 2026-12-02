@@ -16,16 +16,14 @@ const AVATAR_SIZES = {
   xl: 'h-12 w-12 text-base',
 };
 
-// Distinct, high-contrast, professional palette with crisp white text
+// Calm, eye-friendly pastel palette with crisp dark text (low visual fatigue)
 const CUSTOMER_PALETTE = [
-  'bg-blue-600',
-  'bg-emerald-600',
-  'bg-indigo-600',
-  'bg-teal-600',
-  'bg-sky-600',
-  'bg-cyan-700',
-  'bg-violet-600',
-  'bg-rose-600',
+  'bg-slate-100 text-slate-700 border border-slate-200/80 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700',
+  'bg-sky-50 text-sky-700 border border-sky-200/80 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800/60',
+  'bg-teal-50 text-teal-700 border border-teal-200/80 dark:bg-teal-950/60 dark:text-teal-300 dark:border-teal-800/60',
+  'bg-amber-50 text-amber-700 border border-amber-200/80 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/60',
+  'bg-indigo-50 text-indigo-700 border border-indigo-200/80 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800/60',
+  'bg-rose-50 text-rose-700 border border-rose-200/80 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800/60',
 ];
 
 export function getAvatarInitials(name?: string): string {
@@ -55,13 +53,16 @@ export function getAvatarInitials(name?: string): string {
 }
 
 export function getAvatarColor(name?: string, role?: string): string {
-  if (role === 'ai') return 'bg-purple-600';
-  if (role === 'agent' || role === 'admin' || role === 'super_admin') return 'bg-blue-600';
-  if (!name) return 'bg-slate-600';
+  if (role === 'ai') return 'bg-indigo-50 text-indigo-600 border border-indigo-200/80 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800/60';
+  if (role === 'agent' || role === 'admin' || role === 'super_admin') return 'bg-slate-700 text-white dark:bg-slate-700 dark:text-slate-100';
+  if (!name) return 'bg-slate-100 text-slate-600 border border-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700';
 
   const lower = name.toLowerCase();
-  if (lower.includes('ai') || lower.includes('assistant')) return 'bg-purple-600';
-  if (lower.includes('agent') || lower === 'you') return 'bg-blue-600';
+  if (lower.includes('ai') || lower.includes('assistant')) return 'bg-indigo-50 text-indigo-600 border border-indigo-200/80 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800/60';
+  if (lower.includes('agent') || lower === 'you') return 'bg-slate-700 text-white dark:bg-slate-700 dark:text-slate-100';
+  if (lower === 'guest visitor' || lower === 'unknown customer' || lower.startsWith('guest_')) {
+    return 'bg-slate-100 text-slate-600 border border-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700';
+  }
 
   let hash = 0;
   for (let i = 0; i < name.length; i++) {
@@ -84,8 +85,8 @@ export const Avatar = forwardRef<HTMLDivElement, AvatarProps>(
       <div
         ref={ref}
         className={`
-          relative inline-flex items-center justify-center rounded-full font-semibold text-white
-          select-none flex-shrink-0 overflow-hidden shadow-sm
+          relative inline-flex items-center justify-center rounded-full font-semibold
+          select-none flex-shrink-0 overflow-hidden
           ${sizeClass}
           ${bgColor}
           ${className}
@@ -99,7 +100,7 @@ export const Avatar = forwardRef<HTMLDivElement, AvatarProps>(
             className="h-full w-full rounded-full object-cover"
           />
         ) : isAi ? (
-          <svg className="w-1/2 h-1/2 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <svg className="w-1/2 h-1/2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
           </svg>
         ) : (

@@ -1716,18 +1716,18 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
                   onClick={() => handleSelectConversation(conv)}
                   className={`group relative w-full overflow-hidden rounded-xl border px-3 py-3 text-left transition-all ${
                     isSelected
-                      ? 'border-blue-200 bg-blue-50 shadow-sm dark:border-blue-800 dark:bg-blue-900/30'
+                      ? 'border-slate-300 bg-slate-100/90 shadow-2xs dark:border-slate-700 dark:bg-slate-800/80'
                       : conv.unread_count > 0
-                      ? 'border-emerald-300 bg-emerald-50/40 shadow-xs dark:border-emerald-800/40 dark:bg-emerald-950/20'
+                      ? 'border-slate-200 bg-sky-50/35 shadow-2xs dark:border-slate-800 dark:bg-sky-950/20'
                       : 'border-transparent hover:border-slate-200 hover:bg-slate-50 dark:hover:border-slate-700 dark:hover:bg-slate-800/50'
                   }`}
                   aria-selected={isSelected}
                   aria-label={conv.subject || 'No Subject'}
                 >
                   {isSelected ? (
-                    <span className="absolute inset-y-2 left-0 w-1 rounded-full bg-blue-600" aria-hidden="true" />
+                    <span className="absolute inset-y-2 left-0 w-1 rounded-full bg-slate-700 dark:bg-slate-300" aria-hidden="true" />
                   ) : conv.unread_count > 0 ? (
-                    <span className="absolute inset-y-2 left-0 w-1 rounded-full bg-emerald-500" aria-hidden="true" />
+                    <span className="absolute inset-y-2 left-0 w-1 rounded-full bg-sky-600" aria-hidden="true" />
                   ) : null}
                   <div className="flex items-start gap-3">
                     <Avatar
@@ -1740,14 +1740,14 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
                         <div className="mb-1 flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="font-mono text-xs font-bold text-blue-600 dark:text-blue-400">
+                              <span className="font-mono text-xs font-medium text-slate-500 dark:text-slate-400">
                                 {conv.chat_id || `#${conv.id}`}
                               </span>
                               <span className={`truncate text-sm font-semibold ${isSelected ? 'text-slate-900 dark:text-white' : 'text-slate-800 dark:text-slate-100'}`}>
                                 {conv.customer_name || 'Unknown Customer'}
                               </span>
                               {conv.unread_count > 0 && (
-                                <span className="flex-shrink-0 rounded-full bg-emerald-500 dark:bg-emerald-600 px-2 py-0.5 text-[11px] font-bold text-white shadow-xs ring-1 ring-emerald-600/20">
+                                <span className="flex-shrink-0 rounded-full bg-slate-700 dark:bg-sky-600 px-2 py-0.5 text-[11px] font-semibold text-white">
                                   {conv.unread_count > 99 ? '99+' : conv.unread_count}
                                 </span>
                               )}
@@ -2120,11 +2120,11 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
                       variant="primary"
                       size="sm"
                       id="header-resolve-btn"
-                      className="h-8 px-3 text-xs font-semibold whitespace-nowrap bg-emerald-600 hover:bg-emerald-700 text-white inline-flex items-center shadow-xs"
+                      className="h-8 px-3 text-xs font-semibold whitespace-nowrap bg-slate-800 hover:bg-slate-900 dark:bg-slate-200 dark:hover:bg-white dark:text-slate-900 text-white inline-flex items-center shadow-2xs"
                       onClick={() => setShowResolveModal(true)}
                       title="Mark conversation as resolved"
                     >
-                      <svg className="w-3.5 h-3.5 mr-1 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <svg className="w-3.5 h-3.5 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
                       </svg>
                       Resolve
@@ -2333,16 +2333,16 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
                   )}
 
                   {selectedConversation.status === 'ai_handling' && (
-                    <div className="rounded-lg border border-purple-200 bg-purple-50/90 p-3.5 dark:border-purple-800 dark:bg-purple-950/40 text-purple-900 dark:text-purple-100 flex items-center justify-between gap-3 shadow-xs">
+                    <div className="rounded-lg border border-slate-200 bg-slate-100/80 p-3.5 dark:border-slate-800 dark:bg-slate-900/70 text-slate-800 dark:text-slate-100 flex items-center justify-between gap-3">
                       <div className="flex items-center gap-2.5">
-                        <div className="w-8 h-8 rounded-lg bg-purple-100 dark:bg-purple-900/60 text-purple-600 dark:text-purple-300 flex items-center justify-center flex-shrink-0">
+                        <div className="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/50 flex items-center justify-center flex-shrink-0">
                           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
                           </svg>
                         </div>
                         <div>
                           <p className="text-xs font-semibold">AI Assistant Active</p>
-                          <p className="text-xs text-purple-700 dark:text-purple-300">
+                          <p className="text-xs text-slate-600 dark:text-slate-400">
                             The AI Assistant is currently handling this conversation. You can take over at any time.
                           </p>
                         </div>
@@ -2351,7 +2351,7 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
                         size="sm"
                         variant="primary"
                         onClick={handleTake}
-                        className="bg-purple-600 hover:bg-purple-700 text-white text-xs px-3 py-1.5 h-8 flex-shrink-0 shadow-xs"
+                        className="bg-slate-800 hover:bg-slate-900 dark:bg-slate-200 dark:text-slate-900 text-white text-xs px-3 py-1.5 h-8 flex-shrink-0"
                       >
                         Take Conversation
                       </Button>
@@ -2557,7 +2557,7 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
                                   AI
                                 </Badge>
                                 {message.ai_metadata?.model && (
-                                  <span className="text-[10px] text-purple-600 dark:text-purple-400 bg-purple-100 dark:bg-purple-900/40 px-1.5 py-0.5 rounded font-mono">
+                                  <span className="text-[10px] text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded font-mono">
                                     {String(message.ai_metadata.model)}
                                   </span>
                                 )}
@@ -2572,9 +2572,9 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
                               {formatTimestamp(message.created_at)}
                             </time>
                           </div>
-                          <div className={`rounded-lg rounded-tl-none p-3 shadow-sm text-sm ${
+                          <div className={`rounded-lg rounded-tl-none p-3 shadow-2xs text-sm ${
                             isAiMessage
-                              ? 'border border-purple-200 bg-purple-50 text-purple-900 dark:border-purple-800 dark:bg-purple-900/20 dark:text-purple-100'
+                              ? 'border border-slate-200/90 bg-slate-100/80 text-slate-800 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100'
                               : 'border border-slate-200 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100'
                           }`}>
                             {isAiMessage && String(message.content).startsWith('[DEMO AI]') && (

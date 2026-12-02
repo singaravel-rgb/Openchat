@@ -81,8 +81,8 @@ function NavItem({
           'group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors cursor-pointer select-none',
           level > 0 ? 'pl-8' : '',
           isActive
-            ? 'bg-blue-600/20 text-blue-300 font-semibold'
-            : 'text-slate-400 hover:bg-slate-800/60 hover:text-white',
+            ? 'bg-slate-800 text-white font-semibold'
+            : 'text-slate-300 hover:bg-slate-800/60 hover:text-white',
           collapsed ? 'justify-center' : '',
         ]
           .filter(Boolean)
@@ -200,7 +200,7 @@ export function Sidebar({ user, navigation, collapsed, onToggle }: SidebarProps)
   return (
     <aside
       className={[
-        'fixed left-0 top-0 z-40 flex h-screen flex-col bg-slate-950 text-white transition-all duration-300',
+        'fixed left-0 top-0 z-40 flex h-screen flex-col bg-slate-900 text-slate-100 border-r border-slate-800/80 transition-all duration-300',
         collapsed ? 'w-16' : 'w-64',
       ].join(' ')}
       aria-label="Main navigation"
@@ -210,7 +210,7 @@ export function Sidebar({ user, navigation, collapsed, onToggle }: SidebarProps)
           href={user.role === 'admin' || user.role === 'super_admin' ? '/admin' : '/agent'}
           className="flex min-w-0 items-center gap-3"
         >
-          <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-blue-600">
+          <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-slate-800 border border-slate-700">
             <svg className="h-5 w-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path
                 strokeLinecap="round"
