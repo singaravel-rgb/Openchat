@@ -1277,3 +1277,18 @@ export const campaignApi = {
   listMessages: (campaignId: number) =>
     fetchApi<CampaignMessageResponse[]>(`/campaigns/${campaignId}/messages`),
 };
+
+export const themeApi = {
+  get: () => fetchApi<import('./theme').OrganizationTheme>('/theme'),
+
+  update: (data: { preset: string; primary?: string; accent?: string }) =>
+    fetchApi<import('./theme').OrganizationTheme>('/admin/theme', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+
+  reset: () =>
+    fetchApi<import('./theme').OrganizationTheme>('/admin/theme/reset', {
+      method: 'POST',
+    }),
+};

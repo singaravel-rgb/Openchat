@@ -68,6 +68,7 @@ class WidgetPublicConfig(BaseModel):
     is_business_open: bool = True
     out_of_hours_message: Optional[str] = None
     business_timezone: str = "UTC"
+    theme: Optional[dict] = None
 
 
 class WidgetSessionCreate(BaseModel):

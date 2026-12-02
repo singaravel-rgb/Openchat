@@ -46,6 +46,7 @@ def _cfg_or_503(db: Session):
 def _public_config(cfg, db: Optional[Session] = None):
     bot_flow_data = None
     bh_status = {"is_open": True, "out_of_hours_message": None, "timezone": "UTC"}
+    org_theme = None
     if db:
         try:
             from app.services.bot_flow_service import get_active_bot_flow_data
@@ -57,11 +58,17 @@ def _public_config(cfg, db: Optional[Session] = None):
             bh_status = get_business_hours_status(db)
         except Exception:
             pass
+        try:
+            from app.services.theme_service import get_organization_theme
+            org_theme = get_organization_theme(db)
+        except Exception:
+            pass
+    effective_primary = (org_theme or {}).get("colors", {}).get("primary") or cfg.primary_color
     return WidgetPublicConfig(
         widget_title=cfg.widget_title,
         brand_name=cfg.brand_name,
         logo_url=cfg.logo_url,
-        primary_color=cfg.primary_color,
+        primary_color=effective_primary,
         launcher_position=cfg.launcher_position,
         welcome_message=cfg.welcome_message,
         greeting_text=cfg.greeting_text,
@@ -74,6 +81,7 @@ def _public_config(cfg, db: Optional[Session] = None):
         is_business_open=bh_status.get("is_open", True),
         out_of_hours_message=bh_status.get("out_of_hours_message"),
         business_timezone=bh_status.get("timezone", "UTC"),
+        theme=org_theme,
     )
 
 

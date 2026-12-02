@@ -81,7 +81,7 @@ function NavItem({
           'group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors cursor-pointer select-none',
           level > 0 ? 'pl-8' : '',
           isActive
-            ? 'bg-slate-800 text-white font-semibold'
+            ? 'bg-[var(--color-primary)] text-white font-semibold shadow-2xs'
             : 'text-slate-300 hover:bg-slate-800/60 hover:text-white',
           collapsed ? 'justify-center' : '',
         ]
@@ -95,7 +95,7 @@ function NavItem({
           <>
             <span className="flex-1 truncate text-left font-medium">{item.label}</span>
             {typeof item.badge === 'number' && item.badge > 0 && (
-              <span className="rounded-full bg-blue-600 px-2 py-0.5 text-xs font-semibold text-white">
+              <span className="rounded-full bg-[var(--color-accent)] px-2 py-0.5 text-xs font-semibold text-white">
                 {item.badge > 99 ? '99+' : item.badge}
               </span>
             )}
@@ -210,7 +210,7 @@ export function Sidebar({ user, navigation, collapsed, onToggle }: SidebarProps)
           href={user.role === 'admin' || user.role === 'super_admin' ? '/admin' : '/agent'}
           className="flex min-w-0 items-center gap-3"
         >
-          <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-slate-800 border border-slate-700">
+          <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-[var(--color-primary)] text-white shadow-2xs">
             <svg className="h-5 w-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path
                 strokeLinecap="round"
@@ -459,6 +459,7 @@ export function createNavigation(user: User): NavGroup[] {
       icon: NavIcons.settings,
       items: [
         { label: 'General', href: '/admin/settings', icon: NavIcons.settings },
+        { label: 'Appearance', href: '/admin/settings/appearance', icon: NavIcons.settings },
         { label: 'Bot Flows', href: '/admin/bot-flows', icon: NavIcons.rules },
         { label: 'AI Flow & Rules', href: '/admin/settings/ai-flow', icon: NavIcons.rules },
         { label: 'AI Configuration', href: '/admin/settings/ai', icon: NavIcons.settings },

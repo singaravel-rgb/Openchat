@@ -637,7 +637,13 @@
 
     var cfg = state.config || DEFAULT_CONFIG;
     var pos = (cfg.launcher_position === 'bottom-left') ? 'ocw-left' : 'ocw-right';
-    var primary = cfg.primary_color || '#2563eb';
+    var themeColors = (cfg.theme && cfg.theme.colors) || {};
+    var primary = themeColors.primary || cfg.primary_color || '#243B8A';
+    var accent = themeColors.accent || '#3B82F6';
+    var primarySoft = themeColors.primary_soft || '#EAF0FF';
+    var surfaceBg = themeColors.surface || '#FFFFFF';
+    var appBg = themeColors.background || '#F5F7FC';
+    var borderColor = themeColors.border || '#DCE3F0';
 
     var hide = isHelpPage(cfg) && !state.open;
     var contentDiv = shadowRoot.querySelector('#ocw-content');
@@ -680,17 +686,17 @@
 
     var panel = '';
     if (state.open) {
-      panel += '<div class="ocw-panel ' + pos + '">';
+      panel += '<div class="ocw-panel ' + pos + '" style="background:' + esc(surfaceBg) + ';border-color:' + esc(borderColor) + ';">';
       panel += '<div class="ocw-header" style="background:' + esc(primary) + '"><div><div class="ocw-title">' + esc(cfg.widget_title || cfg.brand_name || 'Support') + '</div><div class="ocw-sub">' + esc(cfg.greeting_text || 'We are here to help') + '</div></div><div class="ocw-topbar">' + (state.detail ? '<button class="ocw-iconbtn" id="ocw-back" title="Back">←</button>' : '') + '<button class="ocw-iconbtn" id="ocw-min" title="Minimize">_</button><button class="ocw-iconbtn" id="ocw-close" title="Close">×</button></div></div>';
       if (state.minimized) {
         panel += '<div class="ocw-body"><div class="ocw-empty">Chat minimized. Click below or launcher to restore.</div></div></div>';
       } else {
         var isChatActive = state.activeTab !== 'chats';
         var isChatsActive = state.activeTab === 'chats';
-        panel += '<div class="ocw-nav-bar" style="display:flex;align-items:center;justify-content:space-between;background:#f8fafc;border-bottom:1px solid #e2e8f0;padding:6px 12px;font-size:12px;">';
+        panel += '<div class="ocw-nav-bar" style="display:flex;align-items:center;justify-content:space-between;background:' + esc(appBg) + ';border-bottom:1px solid ' + esc(borderColor) + ';padding:6px 12px;font-size:12px;">';
         panel += '<div style="display:flex;gap:4px;">';
-        panel += '<button type="button" id="ocw-tab-chat" style="border:none;background:' + (isChatActive ? '#ffffff' : 'transparent') + ';color:' + (isChatActive ? esc(primary) : '#64748b') + ';font-weight:600;padding:4px 10px;border-radius:6px;cursor:pointer;box-shadow:' + (isChatActive ? '0 1px 2px rgba(0,0,0,0.06)' : 'none') + ';">Chat</button>';
-        panel += '<button type="button" id="ocw-tab-chats" style="border:none;background:' + (isChatsActive ? '#ffffff' : 'transparent') + ';color:' + (isChatsActive ? esc(primary) : '#64748b') + ';font-weight:600;padding:4px 10px;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;gap:4px;box-shadow:' + (isChatsActive ? '0 1px 2px rgba(0,0,0,0.06)' : 'none') + ';">My Chats' + (totalUnread > 0 ? '<span style="background:#25D366;color:#fff;font-size:9px;font-weight:700;border-radius:9999px;padding:1px 5px;line-height:1.2;">' + (totalUnread > 99 ? '99+' : totalUnread) + '</span>' : '') + '</button>';
+        panel += '<button type="button" id="ocw-tab-chat" style="border:none;background:' + (isChatActive ? esc(surfaceBg) : 'transparent') + ';color:' + (isChatActive ? esc(primary) : '#64748b') + ';font-weight:600;padding:4px 10px;border-radius:6px;cursor:pointer;box-shadow:' + (isChatActive ? '0 1px 2px rgba(0,0,0,0.06)' : 'none') + ';">Chat</button>';
+        panel += '<button type="button" id="ocw-tab-chats" style="border:none;background:' + (isChatsActive ? esc(surfaceBg) : 'transparent') + ';color:' + (isChatsActive ? esc(primary) : '#64748b') + ';font-weight:600;padding:4px 10px;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;gap:4px;box-shadow:' + (isChatsActive ? '0 1px 2px rgba(0,0,0,0.06)' : 'none') + ';">My Chats' + (totalUnread > 0 ? '<span style="background:' + esc(accent) + ';color:#fff;font-size:9px;font-weight:700;border-radius:9999px;padding:1px 5px;line-height:1.2;">' + (totalUnread > 99 ? '99+' : totalUnread) + '</span>' : '') + '</button>';
         panel += '</div>';
         panel += '<button type="button" id="ocw-nav-new-chat-btn" style="background:' + esc(primary) + ';color:#ffffff;border:none;padding:4px 10px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:3px;"' + (state.startingChat ? ' disabled' : '') + '>+ New Chat</button>';
         panel += '</div>';
@@ -711,8 +717,8 @@
               var chatIdBadge = c.chat_id ? '<span style="font-family:monospace;font-size:10px;padding:2px 6px;border-radius:4px;background:#f1f5f9;color:#475569;font-weight:600;">' + esc(c.chat_id) + '</span>' : '';
               var statusBadge = getWidgetStatusBadge(c.status);
               var hasUnread = (c.unread_count && c.unread_count > 0);
-              var unreadBadge = hasUnread ? '<span style="background:#25D366;color:#fff;font-size:10px;font-weight:700;border-radius:9999px;padding:2px 6px;margin-left:6px;min-width:18px;text-align:center;">' + (c.unread_count > 99 ? '99+' : c.unread_count) + '</span>' : '';
-              var cardBorder = hasUnread ? 'border:1.5px solid #86efac;background:#f0fdf4;' : 'background:#fff;border:1px solid #e2e8f0;';
+              var unreadBadge = hasUnread ? '<span style="background:' + esc(accent) + ';color:#fff;font-size:10px;font-weight:700;border-radius:9999px;padding:2px 6px;margin-left:6px;min-width:18px;text-align:center;">' + (c.unread_count > 99 ? '99+' : c.unread_count) + '</span>' : '';
+              var cardBorder = hasUnread ? 'border:1.5px solid ' + esc(accent) + ';background:' + esc(primarySoft) + ';' : 'background:' + esc(surfaceBg) + ';border:1px solid ' + esc(borderColor) + ';';
               var lastMsgStyle = hasUnread ? 'font-weight:700;color:#0f172a;' : 'color:#64748b;';
 
               panel += '<div class="ocw-chat-item" style="' + cardBorder + 'border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;">';

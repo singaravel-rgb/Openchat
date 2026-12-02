@@ -18,12 +18,12 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
           ref={ref}
           value={value === null ? '' : value}
           className={`
-            w-full px-3 py-2 text-sm border rounded-lg bg-white
+            w-full px-3 py-2 text-sm border rounded-lg bg-[var(--color-surface)]
             placeholder:text-slate-400
-            focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent
+            focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)] focus:border-transparent
             disabled:bg-slate-50 disabled:cursor-not-allowed
             dark:bg-slate-900 dark:border-slate-700 dark:text-slate-100 dark:placeholder:text-slate-500
-            ${error ? 'border-red-500 focus:ring-red-500' : 'border-slate-300 dark:border-slate-600'}
+            ${error ? 'border-red-500 focus:ring-red-500' : 'border-[var(--color-border)] dark:border-slate-600'}
             ${className}
           `}
           {...props}

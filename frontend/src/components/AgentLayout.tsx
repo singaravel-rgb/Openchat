@@ -152,6 +152,7 @@ export function AgentLayout({ children, fullScreen = false }: AgentLayoutProps) 
     if (path === '/admin/articles') return 'Articles';
     if (path === '/admin/faqs') return 'FAQs';
     if (path === '/admin/settings') return 'General Settings';
+    if (path === '/admin/settings/appearance') return 'Appearance & Theme';
     if (path === '/admin/settings/ai-flow') return 'AI Agent Flow & Rules';
     if (path === '/admin/settings/ai') return 'AI Configuration';
     if (path === '/admin/settings/widget') return 'Chat Widget Configuration';
@@ -167,7 +168,7 @@ export function AgentLayout({ children, fullScreen = false }: AgentLayoutProps) 
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
+    <div className="min-h-screen bg-[var(--color-background)] dark:bg-slate-950">
       <Sidebar
         user={user}
         navigation={navigation}
@@ -178,7 +179,7 @@ export function AgentLayout({ children, fullScreen = false }: AgentLayoutProps) 
         className={`transition-all duration-300 ${navCollapsed ? 'lg:ml-16' : 'lg:ml-64'}`}
         style={{ minHeight: '100vh' }}
       >
-        <header className="sticky top-0 z-30 bg-white/90 dark:bg-slate-950/90 backdrop-blur-sm border-b border-slate-200 dark:border-slate-800">
+        <header className="sticky top-0 z-30 bg-[var(--color-surface)]/95 dark:bg-slate-950/90 backdrop-blur-sm border-b border-[var(--color-border)] dark:border-slate-800">
           <div className="flex items-center justify-between gap-4 px-4 lg:px-6 py-3">
             <div className="flex items-center gap-3 min-w-0">
               <h1 className="text-lg lg:text-xl font-bold text-slate-900 dark:text-white whitespace-nowrap">

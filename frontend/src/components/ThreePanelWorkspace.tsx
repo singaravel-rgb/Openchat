@@ -1512,7 +1512,7 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
           <div className="mt-2.5">
             <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mb-1">
               <span className="font-semibold text-slate-700 dark:text-slate-300">View</span>
-              <span className="text-[11px] font-medium text-blue-600 dark:text-blue-400" data-testid="conversation-range">
+              <span className="text-[11px] font-medium text-[var(--color-primary)] dark:text-blue-400" data-testid="conversation-range">
                 {totalCount === 0
                   ? '0 of 0'
                   : `${(currentPage - 1) * pageSize + 1}–${Math.min((currentPage - 1) * pageSize + filteredConversations.length, totalCount)} of ${totalCount}`}
@@ -1716,18 +1716,18 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
                   onClick={() => handleSelectConversation(conv)}
                   className={`group relative w-full overflow-hidden rounded-xl border px-3 py-3 text-left transition-all ${
                     isSelected
-                      ? 'border-slate-300 bg-slate-100/90 shadow-2xs dark:border-slate-700 dark:bg-slate-800/80'
+                      ? 'border-[var(--color-primary)]/30 bg-[var(--color-primary-soft)] shadow-2xs dark:border-slate-700 dark:bg-slate-800/80'
                       : conv.unread_count > 0
-                      ? 'border-slate-200 bg-sky-50/35 shadow-2xs dark:border-slate-800 dark:bg-sky-950/20'
-                      : 'border-transparent hover:border-slate-200 hover:bg-slate-50 dark:hover:border-slate-700 dark:hover:bg-slate-800/50'
+                      ? 'border-[var(--color-border)] bg-[var(--color-primary-soft)]/35 shadow-2xs dark:border-slate-800 dark:bg-sky-950/20'
+                      : 'border-transparent hover:border-[var(--color-border)] hover:bg-[var(--color-background)] dark:hover:border-slate-700 dark:hover:bg-slate-800/50'
                   }`}
                   aria-selected={isSelected}
                   aria-label={conv.subject || 'No Subject'}
                 >
                   {isSelected ? (
-                    <span className="absolute inset-y-2 left-0 w-1 rounded-full bg-slate-700 dark:bg-slate-300" aria-hidden="true" />
+                    <span className="absolute inset-y-2 left-0 w-1 rounded-full bg-[var(--color-primary)]" aria-hidden="true" />
                   ) : conv.unread_count > 0 ? (
-                    <span className="absolute inset-y-2 left-0 w-1 rounded-full bg-sky-600" aria-hidden="true" />
+                    <span className="absolute inset-y-2 left-0 w-1 rounded-full bg-[var(--color-accent)]" aria-hidden="true" />
                   ) : null}
                   <div className="flex items-start gap-3">
                     <Avatar
@@ -1747,7 +1747,7 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
                                 {conv.customer_name || 'Unknown Customer'}
                               </span>
                               {conv.unread_count > 0 && (
-                                <span className="flex-shrink-0 rounded-full bg-slate-700 dark:bg-sky-600 px-2 py-0.5 text-[11px] font-semibold text-white">
+                                <span className="flex-shrink-0 rounded-full bg-[var(--color-accent)] px-2 py-0.5 text-[11px] font-semibold text-white">
                                   {conv.unread_count > 99 ? '99+' : conv.unread_count}
                                 </span>
                               )}
@@ -1836,7 +1836,7 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
                         aria-current={item === currentPage ? 'page' : undefined}
                         className={`min-w-[26px] px-1.5 py-1 rounded border text-center font-medium tabular-nums transition-colors ${
                           item === currentPage
-                            ? 'border-blue-600 bg-blue-600 text-white'
+                            ? 'border-[var(--color-primary)] bg-[var(--color-primary)] text-white'
                             : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
                         }`}
                       >
