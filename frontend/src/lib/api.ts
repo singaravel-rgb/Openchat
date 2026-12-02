@@ -90,7 +90,7 @@ async function fetchApi<T>(endpoint: string, options: RequestInit = {}): Promise
           .join(', ');
       }
     } catch {
-      errorDetail = 'Request failed';
+      errorDetail = `Request failed (HTTP ${response.status})`;
     }
     throw new Error(String(errorDetail) || `HTTP ${response.status}`);
   }

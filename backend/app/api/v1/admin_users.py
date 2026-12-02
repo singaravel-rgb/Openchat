@@ -315,6 +315,9 @@ def update_user(
             target_user.agent_profile.is_available = False
             target_user.agent_profile.availability_status = "offline"
             target_user.agent_profile.active_conversations = 0
+        # Flush deactivation & offline state before querying available agents
+        db.flush()
+
         from app.core.enums import ConversationStatus
         from app.models.conversation import Conversation
         from app.services.assignment_service import assign_conversation_to_agent
@@ -331,7 +334,12 @@ def update_user(
             conv.assigned_agent_id = None
             if conv.status == ConversationStatus.ASSIGNED:
                 conv.status = ConversationStatus.OPEN
-            assign_conversation_to_agent(db, conv)
+            try:
+                assign_conversation_to_agent(db, conv, send_email_alert=False)
+            except Exception:
+                conv.assigned_agent_id = None
+                if conv.status == ConversationStatus.ASSIGNED:
+                    conv.status = ConversationStatus.OPEN
 
     # Audit log
     audit_action = "user.updated"

@@ -50,6 +50,7 @@ export default function AdminAgentsPage() {
             : a
         )
       );
+      adminApi.listAgents().then(setAgents).catch(() => {});
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update agent status');
     } finally {

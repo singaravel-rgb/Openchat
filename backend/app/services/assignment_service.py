@@ -48,7 +48,7 @@ def get_available_agents(db: Session) -> list[User]:
     return [a[1] for a in available]
 
 
-def notify_unassigned_pending(db: Session, conversation: Conversation) -> None:
+def notify_unassigned_pending(db: Session, conversation: Conversation, send_email_alert: bool = True) -> None:
     """Notify admins when a conversation cannot be assigned because all agents are at capacity or offline."""
     chat_id_label = conversation.chat_id or f"#{conversation.id}"
     existing = (
@@ -75,10 +75,11 @@ def notify_unassigned_pending(db: Session, conversation: Conversation) -> None:
             reference_type="conversation",
             reference_id=conversation.id,
             priority=NotificationPriority.HIGH,
+            send_email_alert=send_email_alert,
         )
 
 
-def assign_conversation_to_agent(db: Session, conversation: Conversation) -> bool:
+def assign_conversation_to_agent(db: Session, conversation: Conversation, send_email_alert: bool = True) -> bool:
     """
     Assign conversation to the available agent with the lowest active conversation count.
     Returns True if assigned, False if no agent available (conversation goes to pending).
@@ -93,7 +94,7 @@ def assign_conversation_to_agent(db: Session, conversation: Conversation) -> boo
     if not available_agents:
         conversation.status = ConversationStatus.OPEN
         conversation.assigned_agent_id = None
-        notify_unassigned_pending(db, conversation)
+        notify_unassigned_pending(db, conversation, send_email_alert=send_email_alert)
         return False
 
     agent = available_agents[0]
@@ -134,6 +135,7 @@ def assign_conversation_to_agent(db: Session, conversation: Conversation) -> boo
         reference_type="conversation",
         reference_id=conversation.id,
         priority=NotificationPriority.HIGH,
+        send_email_alert=send_email_alert,
     )
     return True
 
