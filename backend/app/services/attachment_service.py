@@ -56,7 +56,13 @@ def save_attachment_file(file_content: bytes, original_filename: str) -> tuple[s
 
 
 def get_attachment_file_path(attachment: Attachment) -> str:
-    """Get the full file path for an attachment."""
+    """Get the full file path for an attachment, checking fallback upload directories."""
+    if attachment.file_path and os.path.exists(attachment.file_path):
+        return attachment.file_path
+    for candidate_dir in (UPLOAD_DIR, "/app/uploads", os.path.abspath("uploads")):
+        candidate = os.path.join(candidate_dir, attachment.filename)
+        if os.path.exists(candidate):
+            return candidate
     return attachment.file_path
 
 

@@ -6,6 +6,7 @@ import { Button } from '@/components/Button';
 import { Input } from '@/components/Input';
 import { Badge } from '@/components/Badge';
 import { Avatar } from '@/components/Avatar';
+import { AuthenticatedImage } from '@/components/AuthenticatedImage';
 import { format, formatDistanceToNow, isValid, parseISO } from 'date-fns';
 import {
   formatCompactTimestamp,
@@ -235,7 +236,7 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
   const [mentionTarget, setMentionTarget] = useState<'global_note' | 'message' | null>(null);
   const [mentionCursorIndex, setMentionCursorIndex] = useState<number>(0);
   const [isUploading, setIsUploading] = useState(false);
-  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const [pendingFiles, setPendingFiles] = useState<{ file: File; source: 'attached' | 'pasted'; previewUrl?: string }[]>([]);
   const [exportTimezone, setExportTimezone] = useState<string>('Asia/Kolkata');
   const [showContactEdit, setShowContactEdit] = useState(false);
   const [contactName, setContactName] = useState('');
@@ -864,16 +865,18 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
     }
   }, [selectedConversation, contactName, contactEmail, loadConversations, loadConversation]);
 
-  const queueFilesForComposer = useCallback((files: File[]) => {
+  const queueFilesForComposer = useCallback((files: File[], source: 'attached' | 'pasted') => {
     if (!files.length) return;
     const MAX_BYTES = 10 * 1024 * 1024;
-    const accepted: File[] = [];
+    const accepted: { file: File; source: 'attached' | 'pasted'; previewUrl?: string }[] = [];
     for (const file of files) {
       if (file.size > MAX_BYTES) {
         setError(`"${file.name}" exceeds the 10 MB upload limit.`);
         continue;
       }
-      accepted.push(file);
+      const isImg = file.type.startsWith('image/') || /\.(png|jpe?g|gif|webp|bmp)$/i.test(file.name);
+      const previewUrl = isImg && typeof URL !== 'undefined' ? URL.createObjectURL(file) : undefined;
+      accepted.push({ file, source, previewUrl });
     }
     if (accepted.length > 0) {
       setError(null);
@@ -886,7 +889,7 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
       const files = Array.from(event.target.files || []);
       event.target.value = '';
       if (!files.length || !selectedConversation) return;
-      queueFilesForComposer(files);
+      queueFilesForComposer(files, 'attached');
     },
     [selectedConversation, queueFilesForComposer],
   );
@@ -916,7 +919,7 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
       }
       if (pastedFiles.length > 0) {
         event.preventDefault();
-        queueFilesForComposer(pastedFiles);
+        queueFilesForComposer(pastedFiles, 'pasted');
       }
     },
     [selectedConversation, queueFilesForComposer],
@@ -1173,7 +1176,9 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
       const clientId = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
       const api = userRole === 'admin' ? adminApi : agentApi;
       const sentIsInternal = isInternal;
-      const fallbackCaption = filesToUpload.map((f) => f.name).join(', ');
+      const fallbackCaption = filesToUpload
+        .map((item) => (item.source === 'pasted' ? 'Pasted image' : item.file.name))
+        .join(', ');
       const newMsg = await api.sendMessage(targetConvId, {
         content: hasText ? messageInput : `[Attachment] ${fallbackCaption}`,
         is_internal: sentIsInternal,
@@ -1184,14 +1189,15 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
       const uploadErrors: string[] = [];
       if (filesToUpload.length > 0 && newMsg?.id) {
         setIsUploading(true);
-        for (const file of filesToUpload) {
+        for (const item of filesToUpload) {
           try {
-            await attachmentApi.upload(targetConvId, file, newMsg.id);
+            await attachmentApi.upload(targetConvId, item.file, newMsg.id);
           } catch (uploadErr) {
             uploadErrors.push(
-              `${file.name}: ${uploadErr instanceof Error ? uploadErr.message : 'Upload failed'}`,
+              `${item.file.name}: ${uploadErr instanceof Error ? uploadErr.message : 'Upload failed'}`,
             );
           }
+          if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
         }
         setIsUploading(false);
       }
@@ -2653,12 +2659,15 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
                                 Demo
                               </Badge>
                             )}
-                            <div className="whitespace-pre-wrap">{cleanDemoPrefix(message.content)}</div>
+                            {!(message.attachments && message.attachments.length > 0 && String(message.content || '').startsWith('[Attachment] ')) && (
+                              <div className="whitespace-pre-wrap">{cleanDemoPrefix(message.content)}</div>
+                            )}
                             {message.attachments && message.attachments.length > 0 && (
-                              <div className="mt-2 space-y-2">
+                              <div className="mt-1 space-y-2">
                                 {message.attachments.map((att) => {
                                   const mime = att.mime_type || att.content_type || '';
                                   const isImg = mime.startsWith('image/') || att.is_image || /\.(png|jpe?g|gif|webp|bmp)$/i.test(att.original_filename);
+                                  const isPasted = /^pasted-\d+/i.test(att.original_filename || '');
                                   const url = withAuthToken(att.download_url || `/api/v1/attachments/${att.id}/download`);
                                   return (
                                     <div key={att.id} className="overflow-hidden rounded-md border border-slate-200 dark:border-slate-700">
@@ -2668,19 +2677,22 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
                                           onClick={() => setPreviewImageUrl(url)}
                                           className="block group text-left w-full"
                                         >
-                                          <img
+                                          <AuthenticatedImage
                                             src={url}
                                             alt={att.original_filename}
                                             className="max-h-56 max-w-full rounded object-contain bg-slate-100 dark:bg-slate-900 hover:opacity-90 transition-opacity"
-                                            loading="lazy"
                                           />
-                                          <span className="text-[11px] block truncate p-1 text-slate-600 dark:text-slate-300">
-                                            {att.original_filename}
+                                          <span className="flex items-center gap-1.5 text-[11px] truncate p-1 text-slate-600 dark:text-slate-300">
+                                            <span className={`rounded px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide ${isPasted ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300' : 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200'}`}>
+                                              {isPasted ? 'Pasted' : 'Attached'}
+                                            </span>
+                                            {!isPasted && <span className="truncate">{att.original_filename}</span>}
                                           </span>
                                         </button>
                                       ) : (
                                         <a href={url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 p-2 hover:underline text-xs text-blue-600 dark:text-blue-400">
-                                          📎 {att.original_filename}
+                                          <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-slate-700 dark:bg-slate-700 dark:text-slate-200">Attached</span>
+                                          <span className="truncate">{att.original_filename}</span>
                                         </a>
                                       )}
                                     </div>
@@ -2718,12 +2730,15 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
                           </span>
                         </div>
                         <div className="rounded-lg rounded-tr-none bg-blue-600 text-white p-3 shadow-sm text-sm whitespace-pre-wrap">
-                          {message.content}
+                          {!(message.attachments && message.attachments.length > 0 && String(message.content || '').startsWith('[Attachment] ')) && (
+                            <div>{message.content}</div>
+                          )}
                           {message.attachments && message.attachments.length > 0 && (
-                            <div className="mt-2 space-y-2">
+                            <div className="mt-1 space-y-2">
                               {message.attachments.map((att) => {
                                 const mime = att.mime_type || att.content_type || '';
                                 const isImg = mime.startsWith('image/') || att.is_image || /\.(png|jpe?g|gif|webp|bmp)$/i.test(att.original_filename);
+                                const isPasted = /^pasted-\d+/i.test(att.original_filename || '');
                                 const url = withAuthToken(att.download_url || `/api/v1/attachments/${att.id}/download`);
                                 return (
                                   <div key={att.id} className="overflow-hidden rounded-md border border-blue-400/30 bg-blue-700/40">
@@ -2733,19 +2748,22 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
                                         onClick={() => setPreviewImageUrl(url)}
                                         className="block group text-left w-full"
                                       >
-                                        <img
+                                        <AuthenticatedImage
                                           src={url}
                                           alt={att.original_filename}
                                           className="max-h-56 max-w-full rounded object-contain bg-black/10 hover:opacity-90 transition-opacity"
-                                          loading="lazy"
                                         />
-                                        <span className="text-[11px] block truncate p-1 text-blue-100">
-                                          {att.original_filename}
+                                        <span className="flex items-center gap-1.5 text-[11px] truncate p-1 text-blue-100">
+                                          <span className={`rounded px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide ${isPasted ? 'bg-white/25 text-white' : 'bg-blue-900/50 text-blue-100'}`}>
+                                            {isPasted ? 'Pasted' : 'Attached'}
+                                          </span>
+                                          {!isPasted && <span className="truncate">{att.original_filename}</span>}
                                         </span>
                                       </button>
                                     ) : (
                                       <a href={url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 p-2 hover:underline text-xs text-white">
-                                        📎 {att.original_filename}
+                                        <span className="rounded bg-blue-900/50 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-blue-100">Attached</span>
+                                        <span className="truncate">{att.original_filename}</span>
                                       </a>
                                     )}
                                   </div>
@@ -2937,20 +2955,44 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
               </div>
               {pendingFiles.length > 0 && (
                 <div className="mb-2 flex flex-wrap gap-2">
-                  {pendingFiles.map((file, idx) => (
+                  {pendingFiles.map((item, idx) => (
                     <div
-                      key={`${file.name}-${idx}`}
-                      className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                      key={`${item.file.name}-${idx}`}
+                      className={`inline-flex items-center gap-2 rounded-md border px-2 py-1 text-xs ${
+                        item.source === 'pasted'
+                          ? 'border-indigo-200 bg-indigo-50 text-indigo-800 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-200'
+                          : 'border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                      }`}
                     >
-                      <span className="max-w-[180px] truncate" title={file.name}>{file.name}</span>
-                      <span className="text-[10px] text-slate-400">
-                        ({(file.size / 1024).toFixed(0)} KB)
-                      </span>
+                      {item.previewUrl ? (
+                        <img
+                          src={item.previewUrl}
+                          alt={item.file.name}
+                          className="h-8 w-8 rounded object-cover border border-black/10"
+                        />
+                      ) : (
+                        <span className="text-[10px] font-semibold uppercase">FILE</span>
+                      )}
+                      <div className="flex flex-col leading-tight">
+                        <span className={`w-fit rounded px-1 py-0.5 text-[9px] font-semibold uppercase ${
+                          item.source === 'pasted'
+                            ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900 dark:text-indigo-200'
+                            : 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200'
+                        }`}>
+                          {item.source === 'pasted' ? 'Pasted' : 'Attached'}
+                        </span>
+                        <span className="max-w-[160px] truncate text-[11px]" title={item.file.name}>
+                          {item.source === 'pasted' ? 'Screenshot / Image' : item.file.name} ({(item.file.size / 1024).toFixed(0)} KB)
+                        </span>
+                      </div>
                       <button
                         type="button"
-                        onClick={() => setPendingFiles((prev) => prev.filter((_, i) => i !== idx))}
+                        onClick={() => {
+                          if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+                          setPendingFiles((prev) => prev.filter((_, i) => i !== idx));
+                        }}
                         className="ml-0.5 text-slate-400 hover:text-rose-600"
-                        aria-label={`Remove ${file.name}`}
+                        aria-label={`Remove ${item.file.name}`}
                       >
                         ×
                       </button>
@@ -4109,7 +4151,7 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
           onClick={() => setPreviewImageUrl(null)}
         >
           <div className="relative max-w-4xl max-h-[90vh] flex flex-col items-center" onClick={(e) => e.stopPropagation()}>
-            <img
+            <AuthenticatedImage
               src={previewImageUrl}
               alt="Attachment Preview"
               className="max-h-[85vh] max-w-full rounded-lg object-contain shadow-2xl"

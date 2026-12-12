@@ -134,11 +134,13 @@ def download_attachment(
         raise HTTPException(status_code=404, detail="File not found on disk")
 
     disposition = "inline" if attachment.is_image else "attachment"
+    safe_filename = (attachment.original_filename or attachment.filename or "file").replace('"', "'").replace("\n", "").replace("\r", "")
     return Response(
         content=open(file_path, "rb").read(),
         media_type=attachment.mime_type,
         headers={
-            "Content-Disposition": f'{disposition}; filename="{attachment.original_filename}"'
+            "Content-Disposition": f'{disposition}; filename="{safe_filename}"',
+            "Cache-Control": "private, max-age=3600",
         },
     )
 
