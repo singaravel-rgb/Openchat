@@ -70,8 +70,18 @@ def create_attachment(
     if len(file_content) > MAX_FILE_SIZE:
         raise ValueError(f"File size exceeds maximum allowed size of {MAX_FILE_SIZE} bytes")
 
-    # Validate MIME type
-    if mime_type not in ALLOWED_MIME_TYPES:
+    # Normalize and validate MIME type
+    mime_type = (mime_type or "application/octet-stream").strip().lower()
+    mime_aliases = {
+        "image/jpg": "image/jpeg",
+        "image/pjpeg": "image/jpeg",
+        "image/x-png": "image/png",
+        "text/x-csv": "text/csv",
+        "application/csv": "text/csv",
+    }
+    mime_type = mime_aliases.get(mime_type, mime_type)
+    allowed_set = set(ALLOWED_MIME_TYPES) | {"text/csv"}
+    if mime_type not in allowed_set:
         raise ValueError(f"MIME type '{mime_type}' is not allowed")
 
     # Verify conversation exists

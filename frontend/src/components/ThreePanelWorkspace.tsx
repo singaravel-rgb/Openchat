@@ -877,7 +877,9 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
       setIsUploading(true);
       try {
         await attachmentApi.upload(selectedConversation.id, file);
-        const detail = await agentApi.getConversation(selectedConversation.id);
+        const detail = userRole === 'admin'
+          ? await adminApi.getConversation(selectedConversation.id)
+          : await agentApi.getConversation(selectedConversation.id);
         setAttachments(detail.attachments || []);
         setMessages(detail.messages || []);
       } catch (err) {
@@ -886,7 +888,7 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
         setIsUploading(false);
       }
     },
-    [selectedConversation],
+    [selectedConversation, userRole],
   );
 
   // Load canned responses
@@ -2252,6 +2254,14 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
                   >
                     View Conversation #{selectedConversation.merged_into_id} →
                   </Button>
+                </div>
+              )}
+
+              {/* Internal Resolution Details Banner (visible to staff only) */}
+              {(selectedConversation.status === 'resolved' || selectedConversation.status === 'closed') && selectedConversation.resolution_details && (
+                <div className="bg-emerald-50/80 dark:bg-emerald-950/30 border-b border-emerald-200 dark:border-emerald-800/60 px-4 py-2 text-xs text-emerald-900 dark:text-emerald-200 flex-shrink-0">
+                  <span className="font-semibold">Resolution Details (Internal): </span>
+                  <span className="whitespace-pre-wrap">{selectedConversation.resolution_details}</span>
                 </div>
               )}
 
@@ -3899,7 +3909,7 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
                     type="date"
                     value={exportDateFrom}
                     onChange={(e) => setExportDateFrom(e.target.value)}
-                    className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 text-xs"
+                    className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 dark:[color-scheme:dark] p-2 text-xs"
                   />
                 </div>
                 <div>
@@ -3910,7 +3920,7 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
                     type="date"
                     value={exportDateTo}
                     onChange={(e) => setExportDateTo(e.target.value)}
-                    className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 text-xs"
+                    className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 dark:[color-scheme:dark] p-2 text-xs"
                   />
                 </div>
               </div>

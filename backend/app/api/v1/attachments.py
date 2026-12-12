@@ -45,6 +45,14 @@ async def upload_attachment(
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    except OSError as e:
+        import logging
+        logging.getLogger(__name__).exception("Filesystem error while saving attachment")
+        raise HTTPException(status_code=500, detail=f"Storage error while saving attachment: {e.strerror or 'write failed'}")
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception("Unexpected error while uploading attachment")
+        raise HTTPException(status_code=500, detail="Failed to upload attachment")
 
     return AttachmentUploadResponse(
         attachment=attachment,

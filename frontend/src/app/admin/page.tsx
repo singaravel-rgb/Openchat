@@ -365,8 +365,8 @@ export default function AdminDashboardPage() {
                   {recentConversations.map((c) => (
                     <Link
                       key={c.id}
-                      href={`/admin/conversations?cid=${c.id}`}
-                      className="flex items-center justify-between p-4 hover:bg-slate-50 dark:hover:bg-slate-850 transition-colors"
+                      href={`/admin/conversations/${c.id}`}
+                      className="flex items-center justify-between p-4 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors"
                     >
                       <div className="min-w-0 flex-1 pr-4">
                         <div className="flex items-center gap-2 flex-wrap mb-1">

@@ -578,7 +578,17 @@ def assign_conversation(db: Session, conversation: Conversation, actor: User, ag
     }
     conversation.assignment_history = list(conversation.assignment_history or []) + [history_entry]
 
-    # Send notification to receiving agent if assigned or reassigned by someone else
+    check_and_bump_version(conversation)
+
+    if note:
+        record_system_event(db, conversation, f"Assigned to {agent.full_name}: {note}", actor_id=actor.id)
+    else:
+        record_system_event(db, conversation, f"Assigned to {agent.full_name}", actor_id=actor.id)
+
+    db.flush()
+
+    # Send in-app notification to receiving agent if assigned or reassigned by someone else
+    # (Skip synchronous SMTP email so assignment requests never block/500 on mail server timeouts.)
     if agent.id != actor.id:
         try:
             from app.services.notification_service import create_notification
@@ -595,15 +605,10 @@ def assign_conversation(db: Session, conversation: Conversation, actor: User, ag
                 reference_type="conversation",
                 reference_id=conversation.id,
                 dedup_key=f"assign:{conversation.id}:{agent.id}",
+                send_email_alert=False,
             )
         except Exception:
             pass
-    check_and_bump_version(conversation)
-
-    if note:
-        record_system_event(db, conversation, f"Assigned to {agent.full_name}: {note}", actor_id=actor.id)
-    else:
-        record_system_event(db, conversation, f"Assigned to {agent.full_name}", actor_id=actor.id)
 
     return conversation
 

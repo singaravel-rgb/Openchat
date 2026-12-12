@@ -367,6 +367,13 @@ def export_report(
 
         conversations = query.order_by(Conversation.created_at.desc()).all()
 
+        def _fmt_dt(dt: Optional[datetime]) -> str:
+            if not dt:
+                return ""
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return dt.strftime("%Y-%m-%d %I:%M %p UTC")
+
         field_definitions = {
             "chat_id": ("Chat ID", lambda c: c.chat_id or f"CHT-{c.id}"),
             "id": ("ID", lambda c: c.id),
@@ -377,10 +384,10 @@ def export_report(
             "customer_name": ("Customer Name", lambda c: c.customer.full_name if c.customer else "Guest"),
             "customer_email": ("Customer Email", lambda c: c.customer.email if c.customer else ""),
             "agent_name": ("Agent Name", lambda c: c.assigned_agent.full_name if c.assigned_agent else "Unassigned"),
-            "created_at": ("Created At", lambda c: c.created_at.isoformat() if c.created_at else ""),
-            "updated_at": ("Updated At", lambda c: c.updated_at.isoformat() if c.updated_at else ""),
-            "resolved_at": ("Resolved At", lambda c: c.resolved_at.isoformat() if getattr(c, "resolved_at", None) else ""),
-            "first_response_at": ("First Response At", lambda c: c.first_response_at.isoformat() if getattr(c, "first_response_at", None) else ""),
+            "created_at": ("Created At", lambda c: _fmt_dt(c.created_at)),
+            "updated_at": ("Updated At", lambda c: _fmt_dt(c.updated_at)),
+            "resolved_at": ("Resolved At", lambda c: _fmt_dt(getattr(c, "resolved_at", None))),
+            "first_response_at": ("First Response At", lambda c: _fmt_dt(getattr(c, "first_response_at", None))),
             "sla_response_breached": ("SLA Response Breached", lambda c: "Yes" if getattr(c, "sla_response_breached", False) else "No"),
             "sla_resolution_breached": ("SLA Resolution Breached", lambda c: "Yes" if getattr(c, "sla_resolution_breached", False) else "No"),
             "messages_summary": ("Messages Summary", lambda c: " | ".join(f"[{m.sender_type.upper()}] {m.content}" for m in (c.messages or []) if not (m.is_internal and user_role not in ("admin", "super_admin")))),

@@ -614,6 +614,16 @@ def assign_conversation_admin(
     conversation = db.query(Conversation).filter(Conversation.id == conversation_id).first()
     if not conversation:
         raise HTTPException(status_code=404, detail="Conversation not found")
+    if data.agent_id is None:
+        from app.services.conversation_service import release_agent_capacity, record_system_event, _utcnow
+        if conversation.assigned_agent_id:
+            release_agent_capacity(db, conversation.assigned_agent_id)
+        conversation.assigned_agent_id = None
+        conversation.status = ConversationStatus.OPEN
+        conversation.updated_at = _utcnow()
+        record_system_event(db, conversation, f"Unassigned by {current_user.full_name}", actor_id=current_user.id)
+        db.commit()
+        return {"message": "Conversation unassigned"}
     svc_assign(db, conversation, current_user, data.agent_id, note=data.note)
     db.commit()
     return {"message": "Conversation assignment updated"}

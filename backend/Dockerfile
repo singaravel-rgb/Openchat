@@ -33,8 +33,9 @@ COPY widget/ /app/widget/
 ENV PYTHONPATH=/app/backend \
     PORT=8000
 
-# Create non-root system user
-RUN groupadd -r openchat && useradd -r -g openchat openchat && \
+# Create non-root system user and writable uploads directory
+RUN mkdir -p /app/uploads && \
+    groupadd -r openchat && useradd -r -g openchat openchat && \
     chown -R openchat:openchat /app
 
 USER openchat
