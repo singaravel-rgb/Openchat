@@ -7,6 +7,14 @@ import { Input } from '@/components/Input';
 import { Badge } from '@/components/Badge';
 import { Avatar } from '@/components/Avatar';
 import { format, formatDistanceToNow, isValid, parseISO } from 'date-fns';
+import {
+  formatCompactTimestamp,
+  getPreferredTimeZone,
+  getStoredTimeZonePreference,
+  setPreferredTimeZone,
+  getTimeZoneShortLabel,
+  TIMEZONE_OPTIONS,
+} from '@/lib/dateFormat';
 import type { ConversationListItem, Message, CannedResponse, Attachment, ConversationCustomFieldValue, GlobalNoteResponse, ConversationLinkItem } from '@/lib/types';
 import { conversationApi, agentApi, attachmentApi, adminApi, cannedResponseApi, tagApi } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
@@ -76,41 +84,21 @@ const getPriorityBadgeVariant = (priority: string) => {
   }
 };
 
-const formatTimestamp = (dateString: string | null | undefined): string => {
-  if (!dateString) return '';
-  try {
-    const date = parseISO(dateString);
-    if (!isValid(date)) return '';
-    const now = new Date();
-    const diffMs = now.getTime() - date.getTime();
-    const diffMins = Math.floor(diffMs / 60000);
-    const diffHours = Math.floor(diffMs / 3600000);
-    const diffDays = Math.floor(diffMs / 86400000);
-
-    if (diffMins < 1) return 'Just now';
-    if (diffMins < 60) return `${diffMins}m`;
-    if (diffHours < 24) return `${diffHours}h`;
-    if (diffDays < 7) return `${diffDays}d`;
-    return format(date, 'MMM d, yyyy');
-  } catch {
-    return '';
-  }
+const withAuthToken = (url: string): string => {
+  if (!url || typeof window === 'undefined') return url;
+  if (url.includes('token=')) return url;
+  const token = window.localStorage.getItem('access_token');
+  if (!token) return url;
+  const sep = url.includes('?') ? '&' : '?';
+  return `${url}${sep}token=${encodeURIComponent(token)}`;
 };
 
-const formatFullTimestamp = (dateString: string | null | undefined): string => {
-  if (!dateString) return '';
-  try {
-    const date = parseISO(dateString);
-    if (!isValid(date)) return '';
-    const now = new Date();
-    const diffMs = now.getTime() - date.getTime();
-    const diffDays = Math.floor(diffMs / 86400000);
-    if (diffDays === 0) return format(date, 'HH:mm:ss');
-    if (diffDays < 7) return format(date, 'EEE HH:mm');
-    return format(date, 'MMM d, yyyy HH:mm');
-  } catch {
-    return '';
-  }
+const formatTimestamp = (dateString: string | null | undefined, tz?: string): string => {
+  return formatCompactTimestamp(dateString, tz);
+};
+
+const formatFullTimestamp = (dateString: string | null | undefined, tz?: string): string => {
+  return formatCompactTimestamp(dateString, tz);
 };
 
 export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWorkspaceProps) {
@@ -247,6 +235,8 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
   const [mentionTarget, setMentionTarget] = useState<'global_note' | 'message' | null>(null);
   const [mentionCursorIndex, setMentionCursorIndex] = useState<number>(0);
   const [isUploading, setIsUploading] = useState(false);
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const [exportTimezone, setExportTimezone] = useState<string>('Asia/Kolkata');
   const [showContactEdit, setShowContactEdit] = useState(false);
   const [contactName, setContactName] = useState('');
   const [contactEmail, setContactEmail] = useState('');
@@ -547,7 +537,13 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
 
       const msgs = detail.messages || [];
       setMessages(msgs);
-      setAttachments(detail.attachments || []);
+      if (detail.attachments && detail.attachments.length > 0) {
+        setAttachments(detail.attachments);
+      } else {
+        attachmentApi.list(id).then((list) => {
+          if (activeConversationIdRef.current === id) setAttachments(list || []);
+        }).catch(() => {});
+      }
       setCustomFields(detail.custom_fields || []);
       setAssignmentHistory(detail.assignment_history || []);
       setGlobalNote(detail.global_note || '');
@@ -868,27 +864,62 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
     }
   }, [selectedConversation, contactName, contactEmail, loadConversations, loadConversation]);
 
+  const queueFilesForComposer = useCallback((files: File[]) => {
+    if (!files.length) return;
+    const MAX_BYTES = 10 * 1024 * 1024;
+    const accepted: File[] = [];
+    for (const file of files) {
+      if (file.size > MAX_BYTES) {
+        setError(`"${file.name}" exceeds the 10 MB upload limit.`);
+        continue;
+      }
+      accepted.push(file);
+    }
+    if (accepted.length > 0) {
+      setError(null);
+      setPendingFiles((prev) => [...prev, ...accepted]);
+    }
+  }, []);
+
   const handleAttachmentSelect = useCallback(
     async (event: React.ChangeEvent<HTMLInputElement>) => {
-      const file = event.target.files?.[0];
+      const files = Array.from(event.target.files || []);
       event.target.value = '';
-      if (!file || !selectedConversation) return;
+      if (!files.length || !selectedConversation) return;
+      queueFilesForComposer(files);
+    },
+    [selectedConversation, queueFilesForComposer],
+  );
 
-      setIsUploading(true);
-      try {
-        await attachmentApi.upload(selectedConversation.id, file);
-        const detail = userRole === 'admin'
-          ? await adminApi.getConversation(selectedConversation.id)
-          : await agentApi.getConversation(selectedConversation.id);
-        setAttachments(detail.attachments || []);
-        setMessages(detail.messages || []);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to upload attachment');
-      } finally {
-        setIsUploading(false);
+  const handleComposerPaste = useCallback(
+    (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
+      if (!selectedConversation) return;
+      const items = event.clipboardData?.items;
+      const pastedFiles: File[] = [];
+      if (items) {
+        for (let i = 0; i < items.length; i++) {
+          const item = items[i];
+          if (item.kind === 'file') {
+            const raw = item.getAsFile();
+            if (raw) {
+              const ext = raw.type.split('/')[1]?.replace('jpeg', 'jpg') || 'png';
+              const needsName = !raw.name || raw.name === 'image.png' || raw.name === 'blob';
+              const named = needsName
+                ? new File([raw], `pasted-${Date.now()}-${i + 1}.${ext}`, { type: raw.type || 'image/png' })
+                : raw;
+              pastedFiles.push(named);
+            }
+          }
+        }
+      } else if (event.clipboardData?.files?.length) {
+        pastedFiles.push(...Array.from(event.clipboardData.files));
+      }
+      if (pastedFiles.length > 0) {
+        event.preventDefault();
+        queueFilesForComposer(pastedFiles);
       }
     },
-    [selectedConversation, userRole],
+    [selectedConversation, queueFilesForComposer],
   );
 
   // Load canned responses
@@ -1131,31 +1162,59 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
   }, []);
 
   const handleSendMessage = useCallback(async () => {
-    if (!messageInput.trim() || !selectedConversation || sendingRef.current) return;
+    const hasText = Boolean(messageInput.trim());
+    const hasFiles = pendingFiles.length > 0;
+    if ((!hasText && !hasFiles) || !selectedConversation || sendingRef.current) return;
     sendingRef.current = true;
     setIsSending(true);
     const targetConvId = selectedConversation.id;
+    const filesToUpload = [...pendingFiles];
     try {
       const clientId = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
       const api = userRole === 'admin' ? adminApi : agentApi;
       const sentIsInternal = isInternal;
+      const fallbackCaption = filesToUpload.map((f) => f.name).join(', ');
       const newMsg = await api.sendMessage(targetConvId, {
-        content: messageInput,
+        content: hasText ? messageInput : `[Attachment] ${fallbackCaption}`,
         is_internal: sentIsInternal,
         client_message_id: clientId,
         expected_version: selectedConversation.version,
       } as any);
+
+      const uploadErrors: string[] = [];
+      if (filesToUpload.length > 0 && newMsg?.id) {
+        setIsUploading(true);
+        for (const file of filesToUpload) {
+          try {
+            await attachmentApi.upload(targetConvId, file, newMsg.id);
+          } catch (uploadErr) {
+            uploadErrors.push(
+              `${file.name}: ${uploadErr instanceof Error ? uploadErr.message : 'Upload failed'}`,
+            );
+          }
+        }
+        setIsUploading(false);
+      }
+
       setMessages(prev => [...prev, newMsg]);
       setMessageInput('');
+      setPendingFiles([]);
       setIsInternal(false);
       draftsRef.current.delete(targetConvId);
 
+      if (uploadErrors.length > 0) {
+        setError(`Message sent, but attachment upload failed: ${uploadErrors.join('; ')}`);
+      }
+
       // 5-second undo window for customer-facing agent messages
-      if (!sentIsInternal && newMsg && newMsg.id) {
+      if (!sentIsInternal && newMsg && newMsg.id && filesToUpload.length === 0) {
         setUndoMessage({ id: newMsg.id, timeLeft: 5 });
       }
 
       await loadConversation(targetConvId, true);
+      attachmentApi.list(targetConvId).then((list) => {
+        if (activeConversationIdRef.current === targetConvId) setAttachments(list || []);
+      }).catch(() => {});
       await loadConversations(false, true);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to send message';
@@ -1165,10 +1224,11 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
         await loadConversations(false, true);
       }
     } finally {
+      setIsUploading(false);
       sendingRef.current = false;
       setIsSending(false);
     }
-  }, [messageInput, selectedConversation, isInternal, userRole, loadConversation, loadConversations]);
+  }, [messageInput, pendingFiles, selectedConversation, isInternal, userRole, loadConversation, loadConversations]);
 
   const handleAssign = useCallback(async () => {
     if (!selectedConversation) return;
@@ -1314,14 +1374,15 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
     setIsExporting(true);
     try {
       const filters: Record<string, any> = {};
-      if (exportDateFrom) filters.date_from = exportDateFrom;
-      if (exportDateTo) filters.date_to = exportDateTo;
+      if (exportDateFrom) filters.start_date = `${exportDateFrom}T00:00:00`;
+      if (exportDateTo) filters.end_date = `${exportDateTo}T23:59:59`;
 
       const payload = {
         report_type: 'conversations',
         format: exportFormat,
         filters,
         fields: exportFields,
+        timezone: exportTimezone === 'auto' ? getPreferredTimeZone() : exportTimezone,
       };
 
       const res = await fetch('/api/v1/admin/reports/export', {
@@ -1353,7 +1414,7 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
     } finally {
       setIsExporting(false);
     }
-  }, [exportFormat, exportDateFrom, exportDateTo, exportFields]);
+  }, [exportFormat, exportDateFrom, exportDateTo, exportFields, exportTimezone]);
 
   const aiCount = useMemo(() => conversations.filter(c => c.status === 'ai_handling').length, [conversations]);
   const meCount = useMemo(() => conversations.filter(c => c.assigned_agent_id === userId).length, [conversations, userId]);
@@ -2596,8 +2657,9 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
                             {message.attachments && message.attachments.length > 0 && (
                               <div className="mt-2 space-y-2">
                                 {message.attachments.map((att) => {
-                                  const isImg = att.content_type?.startsWith('image/') || /\.(png|jpe?g|gif|webp)$/i.test(att.original_filename);
-                                  const url = att.download_url || `/api/v1/attachments/${att.id}/download`;
+                                  const mime = att.mime_type || att.content_type || '';
+                                  const isImg = mime.startsWith('image/') || att.is_image || /\.(png|jpe?g|gif|webp|bmp)$/i.test(att.original_filename);
+                                  const url = withAuthToken(att.download_url || `/api/v1/attachments/${att.id}/download`);
                                   return (
                                     <div key={att.id} className="overflow-hidden rounded-md border border-slate-200 dark:border-slate-700">
                                       {isImg ? (
@@ -2775,13 +2837,15 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
                     {isGeneratingSuggestion ? 'Generating...' : 'AI'}
                   </button>
                   <div className="relative">
-                    <input
-                      type="file"
-                      ref={fileInputRef}
-                      className="hidden"
-                      onChange={handleAttachmentSelect}
-                      aria-label="Upload attachment"
-                    />
+                      <input
+                        type="file"
+                        ref={fileInputRef}
+                        multiple
+                        accept="image/*,.pdf,.txt,.csv,.doc,.docx,.xls,.xlsx,.zip"
+                        className="hidden"
+                        onChange={handleAttachmentSelect}
+                        aria-label="Upload attachment"
+                      />
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
@@ -2870,6 +2934,29 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
                   </div>
                 </div>
               </div>
+              {pendingFiles.length > 0 && (
+                <div className="mb-2 flex flex-wrap gap-2">
+                  {pendingFiles.map((file, idx) => (
+                    <div
+                      key={`${file.name}-${idx}`}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                    >
+                      <span className="max-w-[180px] truncate" title={file.name}>{file.name}</span>
+                      <span className="text-[10px] text-slate-400">
+                        ({(file.size / 1024).toFixed(0)} KB)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setPendingFiles((prev) => prev.filter((_, i) => i !== idx))}
+                        className="ml-0.5 text-slate-400 hover:text-rose-600"
+                        aria-label={`Remove ${file.name}`}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
               <div className="flex items-end gap-3">
                 <div className="flex-1">
                   <div className="relative">
@@ -2900,6 +2987,7 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
                     <div className="relative w-full">
                       <textarea
                         value={messageInput}
+                        onPaste={handleComposerPaste}
                         onChange={(e) => {
                           handleTextareaChange(e.target.value, 'message', e.target.selectionStart || 0);
                         }}
@@ -2907,7 +2995,7 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
                           const target = e.target as HTMLTextAreaElement;
                           handleTextareaChange(target.value, 'message', target.selectionStart || 0);
                         }}
-                        placeholder={isInternal ? 'Write a private note (only agents can see this, type @ to mention)...' : 'Type a message...'}
+                        placeholder={isInternal ? 'Write a private note (only agents can see this, type @ to mention)...' : 'Type a message or paste an image/file...'}
                         rows={isComposerExpanded ? 6 : 2}
                         className={`w-full px-4 py-2.5 pr-8 text-sm border rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none ${
                           isInternal
@@ -2943,7 +3031,7 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
                 </div>
                 <Button
                   onClick={handleSendMessage}
-                  disabled={isSending || !messageInput.trim()}
+                  disabled={isSending || isUploading || (!messageInput.trim() && pendingFiles.length === 0)}
                   className={`px-6 py-2.5 h-10 flex-shrink-0 ${isInternal ? 'bg-amber-600 hover:bg-amber-700' : ''}`}
                 >
                   {isSending ? 'Sending...' : isInternal ? 'Add Note' : 'Send'}
@@ -3423,19 +3511,28 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
                    <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-lg border border-slate-200 dark:border-slate-700">
                      <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-3">Attachments</p>
                      <div className="space-y-2">
-                       {attachments.map((att) => (
-                         <div key={att.id} className="flex items-center gap-2 p-2 bg-white dark:bg-slate-800 rounded border border-slate-200 dark:border-slate-700">
-                           <svg className="w-5 h-5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                       {attachments.map((att) => {
+                         const dlUrl = withAuthToken(att.download_url || `/api/v1/attachments/${att.id}/download`);
+                         return (
+                         <a
+                           key={att.id}
+                           href={dlUrl}
+                           target="_blank"
+                           rel="noopener noreferrer"
+                           className="flex items-center gap-2 p-2 bg-white dark:bg-slate-800 rounded border border-slate-200 dark:border-slate-700 hover:border-blue-400 transition-colors"
+                         >
+                           <svg className="w-5 h-5 text-slate-500 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
                            </svg>
                            <div className="flex-1 min-w-0">
-                             <p className="text-sm font-medium text-slate-900 dark:text-white truncate">{att.filename}</p>
+                             <p className="text-sm font-medium text-blue-600 dark:text-blue-400 truncate">{att.original_filename || att.filename}</p>
                              <p className="text-xs text-slate-500 dark:text-slate-400">
                                {(att.file_size / 1024).toFixed(1)} KB • {att.mime_type}
                              </p>
                            </div>
-                         </div>
-                       ))}
+                         </a>
+                         );
+                       })}
                      </div>
                    </div>
                   )}
@@ -3923,6 +4020,32 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
                     className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 dark:[color-scheme:dark] p-2 text-xs"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Timezone
+                </label>
+                <select
+                  value={exportTimezone}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setExportTimezone(val);
+                    setPreferredTimeZone(val);
+                  }}
+                  className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 p-2 text-xs"
+                >
+                  {TIMEZONE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.value === 'auto'
+                        ? `Auto-detect (${getTimeZoneShortLabel(getPreferredTimeZone('auto'))})`
+                        : opt.label}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+                  Applies to downloaded CSV/Excel timestamps and your app display preference.
+                </p>
               </div>
 
               <div>

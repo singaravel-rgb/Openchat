@@ -1,3 +1,4 @@
+import mimetypes
 import os
 import uuid
 from datetime import datetime
@@ -13,7 +14,7 @@ from app.schemas.attachment import AttachmentCreate, AttachmentResponse
 
 
 # Ensure upload directory exists
-UPLOAD_DIR = getattr(settings, "upload_dir", "uploads")
+UPLOAD_DIR = os.path.abspath(getattr(settings, "upload_dir", "uploads"))
 MAX_FILE_SIZE = getattr(settings, "max_file_size", 10 * 1024 * 1024)  # 10 MB default
 ALLOWED_MIME_TYPES = getattr(
     settings,
@@ -23,8 +24,10 @@ ALLOWED_MIME_TYPES = getattr(
         "image/png",
         "image/gif",
         "image/webp",
+        "image/bmp",
         "application/pdf",
         "text/plain",
+        "text/csv",
         "application/msword",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "application/vnd.ms-excel",
@@ -43,7 +46,8 @@ def ensure_upload_dir():
 def save_attachment_file(file_content: bytes, original_filename: str) -> tuple[str, str]:
     """Save an uploaded file to disk. Returns (stored_filename, file_path)."""
     ensure_upload_dir()
-    file_ext = os.path.splitext(original_filename)[1]
+    safe_name = os.path.basename(original_filename or "unnamed")
+    file_ext = os.path.splitext(safe_name)[1].lower()
     stored_filename = f"{uuid.uuid4().hex}{file_ext}"
     file_path = os.path.join(UPLOAD_DIR, stored_filename)
     with open(file_path, "wb") as f:
@@ -70,17 +74,25 @@ def create_attachment(
     if len(file_content) > MAX_FILE_SIZE:
         raise ValueError(f"File size exceeds maximum allowed size of {MAX_FILE_SIZE} bytes")
 
-    # Normalize and validate MIME type
-    mime_type = (mime_type or "application/octet-stream").strip().lower()
+    # Normalize and validate MIME type (fallback to filename guess for pasted/octet-stream files)
+    original_filename = os.path.basename(original_filename or "unnamed") or "unnamed"
+    mime_type = (mime_type or "").split(";", 1)[0].strip().lower()
+    if not mime_type or mime_type == "application/octet-stream":
+        guessed, _ = mimetypes.guess_type(original_filename)
+        if guessed:
+            mime_type = guessed.lower()
+    if not mime_type:
+        mime_type = "application/octet-stream"
     mime_aliases = {
         "image/jpg": "image/jpeg",
         "image/pjpeg": "image/jpeg",
         "image/x-png": "image/png",
+        "image/x-ms-bmp": "image/bmp",
         "text/x-csv": "text/csv",
         "application/csv": "text/csv",
     }
     mime_type = mime_aliases.get(mime_type, mime_type)
-    allowed_set = set(ALLOWED_MIME_TYPES) | {"text/csv"}
+    allowed_set = set(ALLOWED_MIME_TYPES) | {"text/csv", "image/bmp"}
     if mime_type not in allowed_set:
         raise ValueError(f"MIME type '{mime_type}' is not allowed")
 

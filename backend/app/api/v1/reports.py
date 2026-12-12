@@ -92,6 +92,7 @@ def export_report_endpoint(
             request.filters.agent_id if request.filters else None,
             fields=request.fields,
             user_role=current_user.role,
+            tz_name=request.timezone or "Asia/Kolkata",
         )
         
         bio = io.BytesIO(content) if isinstance(content, bytes) else io.BytesIO(content.encode("utf-8"))
@@ -111,13 +112,22 @@ def export_conversations(
     end_date: Optional[datetime] = Query(None),
     agent_id: Optional[int] = Query(None),
     fields: Optional[str] = Query(None),
+    timezone: Optional[str] = Query("Asia/Kolkata"),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
     """Quick export conversations (GET endpoint for direct links)."""
     selected_fields = [f.strip() for f in fields.split(",") if f.strip()] if fields else None
     content, filename, media_type = export_report(
-        db, "conversations", format, start_date, end_date, agent_id, fields=selected_fields, user_role=current_user.role
+        db,
+        "conversations",
+        format,
+        start_date,
+        end_date,
+        agent_id,
+        fields=selected_fields,
+        user_role=current_user.role,
+        tz_name=timezone or "Asia/Kolkata",
     )
     
     bio = io.BytesIO(content) if isinstance(content, bytes) else io.BytesIO(content.encode("utf-8"))

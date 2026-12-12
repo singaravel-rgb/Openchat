@@ -98,6 +98,7 @@ class ExportRequest(BaseModel):
     format: str = "csv"  # csv, xlsx, excel, json
     fields: Optional[list[str]] = None
     filters: Optional[ReportFilters] = None
+    timezone: Optional[str] = "Asia/Kolkata"
 
 
 class ExportResponse(BaseModel):

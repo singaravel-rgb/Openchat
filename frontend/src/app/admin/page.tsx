@@ -35,6 +35,11 @@ export default function AdminDashboardPage() {
   const [appTimezone, setAppTimezone] = useState<string | undefined>(undefined);
 
   useEffect(() => {
+    const pref = typeof window !== 'undefined' ? window.localStorage.getItem('openchat_timezone') : null;
+    if (pref && pref !== 'auto') {
+      setAppTimezone(pref);
+      return;
+    }
     businessHoursApi.checkOpen()
       .then((res) => {
         if (res?.timezone) setAppTimezone(res.timezone);

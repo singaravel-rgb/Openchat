@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Any, Union
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import csv
 import io
 import json
@@ -338,6 +339,20 @@ def generate_xlsx(headers: list[str], rows: list[list[Any]], sheet_name: str = "
     return bio.getvalue()
 
 
+def _resolve_timezone(tz_name: Optional[str]) -> tuple[ZoneInfo, str]:
+    """Resolve an IANA timezone name, defaulting to Asia/Kolkata (IST)."""
+    candidate = (tz_name or "Asia/Kolkata").strip() or "Asia/Kolkata"
+    if candidate.lower() in ("auto", "ist"):
+        candidate = "Asia/Kolkata"
+    try:
+        zi = ZoneInfo(candidate)
+    except (ZoneInfoNotFoundError, KeyError, ValueError):
+        candidate = "Asia/Kolkata"
+        zi = ZoneInfo(candidate)
+    label = "IST" if candidate == "Asia/Kolkata" else ""
+    return zi, label
+
+
 def export_report(
     db: Session,
     report_type: str,
@@ -347,9 +362,11 @@ def export_report(
     agent_id: Optional[int] = None,
     fields: Optional[list[str]] = None,
     user_role: str = "admin",
+    tz_name: Optional[str] = "Asia/Kolkata",
 ) -> tuple[Union[str, bytes], str, str]:
     """Export report to CSV, XLSX, or JSON. Returns (content, filename, media_type)."""
-    timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    target_tz, fixed_tz_label = _resolve_timezone(tz_name)
+    timestamp = datetime.now(target_tz).strftime("%Y%m%d_%H%M%S")
     norm_format = (format or "csv").lower().strip()
     if norm_format in ("xlsx", "excel"):
         norm_format = "xlsx"
@@ -372,7 +389,14 @@ def export_report(
                 return ""
             if dt.tzinfo is None:
                 dt = dt.replace(tzinfo=timezone.utc)
-            return dt.strftime("%Y-%m-%d %I:%M %p UTC")
+            local_dt = dt.astimezone(target_tz)
+            label = fixed_tz_label or local_dt.tzname() or str(target_tz)
+            return f"{local_dt.strftime('%Y-%m-%d %I:%M %p')} {label}"
+
+        field_aliases = {
+            "assigned_agent_name": "agent_name",
+            "transcript": "messages_summary",
+        }
 
         field_definitions = {
             "chat_id": ("Chat ID", lambda c: c.chat_id or f"CHT-{c.id}"),
@@ -396,8 +420,9 @@ def export_report(
         active_fields = []
         if fields:
             for f in fields:
-                if f in field_definitions:
-                    active_fields.append(f)
+                canonical = field_aliases.get(f, f)
+                if canonical in field_definitions and canonical not in active_fields:
+                    active_fields.append(canonical)
         if not active_fields:
             active_fields = [
                 "chat_id", "subject", "status", "priority", "channel",

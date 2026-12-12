@@ -1,8 +1,71 @@
 /**
- * Shared date and time formatting utilities for OpenChat.
+ * Shared date, time, and timezone formatting utilities for OpenChat.
  */
 
-function parseSafeDate(value?: string | Date | null): Date | null {
+export const TIMEZONE_STORAGE_KEY = 'openchat_timezone';
+
+export const TIMEZONE_OPTIONS: { value: string; label: string }[] = [
+  { value: 'auto', label: 'Auto-detect (Device Location)' },
+  { value: 'Asia/Kolkata', label: 'IST — India Standard Time (UTC+05:30)' },
+  { value: 'UTC', label: 'UTC — Coordinated Universal Time' },
+  { value: 'Asia/Dubai', label: 'GST — Dubai (UTC+04:00)' },
+  { value: 'Asia/Singapore', label: 'SGT — Singapore (UTC+08:00)' },
+  { value: 'Europe/London', label: 'GMT/BST — London' },
+  { value: 'America/New_York', label: 'EST/EDT — New York' },
+  { value: 'America/Los_Angeles', label: 'PST/PDT — Los Angeles' },
+  { value: 'Australia/Sydney', label: 'AEST/AEDT — Sydney' },
+];
+
+export function getBrowserTimeZone(): string {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return tz || 'Asia/Kolkata';
+  } catch {
+    return 'Asia/Kolkata';
+  }
+}
+
+export function getStoredTimeZonePreference(): string {
+  if (typeof window === 'undefined') return 'auto';
+  try {
+    return window.localStorage.getItem(TIMEZONE_STORAGE_KEY) || 'auto';
+  } catch {
+    return 'auto';
+  }
+}
+
+export function setPreferredTimeZone(pref: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(TIMEZONE_STORAGE_KEY, pref || 'auto');
+    window.dispatchEvent(new CustomEvent('openchat-timezone-change', { detail: pref || 'auto' }));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getPreferredTimeZone(override?: string): string {
+  if (override && override !== 'auto') return override;
+  const pref = getStoredTimeZonePreference();
+  if (pref && pref !== 'auto') return pref;
+  return getBrowserTimeZone();
+}
+
+export function getTimeZoneShortLabel(tz: string): string {
+  if (tz === 'Asia/Kolkata') return 'IST';
+  if (tz === 'UTC') return 'UTC';
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      timeZoneName: 'short',
+    }).formatToParts(new Date());
+    return parts.find((p) => p.type === 'timeZoneName')?.value || tz;
+  } catch {
+    return tz;
+  }
+}
+
+export function parseSafeDate(value?: string | Date | null): Date | null {
   if (!value) return null;
   if (value instanceof Date) {
     return Number.isNaN(value.getTime()) ? null : value;
@@ -46,7 +109,8 @@ export function formatActivityTimestamp(
   const date = parseSafeDate(value);
   if (!date) return '—';
 
-  const tzOption = timeZone ? { timeZone } : {};
+  const resolvedTz = getPreferredTimeZone(timeZone);
+  const tzOption = resolvedTz ? { timeZone: resolvedTz } : {};
   let timeStr: string;
   try {
     timeStr = new Intl.DateTimeFormat('en-US', {
@@ -67,10 +131,10 @@ export function formatActivityTimestamp(
   let todayKey: string;
   let yesterdayKey: string;
   try {
-    dateKey = getDateKeyInTimeZone(date, timeZone);
-    todayKey = getDateKeyInTimeZone(nowDate, timeZone);
+    dateKey = getDateKeyInTimeZone(date, resolvedTz);
+    todayKey = getDateKeyInTimeZone(nowDate, resolvedTz);
     const yesterdayDate = new Date(nowDate.getTime() - 86400_000);
-    yesterdayKey = getDateKeyInTimeZone(yesterdayDate, timeZone);
+    yesterdayKey = getDateKeyInTimeZone(yesterdayDate, resolvedTz);
   } catch {
     dateKey = getDateKeyInTimeZone(date);
     todayKey = getDateKeyInTimeZone(nowDate);
@@ -109,5 +173,43 @@ export function formatActivityTimestamp(
       ...(sameYear ? {} : { year: 'numeric' }),
     }).format(date);
     return `${datePart} · ${timeStr}`;
+  }
+}
+
+/**
+ * Formats a compact message/conversation timestamp in the user's preferred/detected timezone.
+ */
+export function formatCompactTimestamp(value?: string | Date | null, timeZone?: string): string {
+  const date = parseSafeDate(value);
+  if (!date) return '';
+  const now = new Date();
+  const diffMs = Math.max(0, now.getTime() - date.getTime());
+  const diffMins = Math.floor(diffMs / 60000);
+  if (diffMins < 1) return 'Just now';
+  if (diffMins < 60) return `${diffMins}m ago`;
+
+  const resolvedTz = getPreferredTimeZone(timeZone);
+  try {
+    const dateKey = getDateKeyInTimeZone(date, resolvedTz);
+    const todayKey = getDateKeyInTimeZone(now, resolvedTz);
+    const yesterdayKey = getDateKeyInTimeZone(new Date(now.getTime() - 86400_000), resolvedTz);
+    const timeStr = new Intl.DateTimeFormat('en-US', {
+      timeZone: resolvedTz,
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+    }).format(date);
+    if (dateKey === todayKey) return timeStr;
+    if (dateKey === yesterdayKey) return `Yesterday ${timeStr}`;
+    const sameYear = dateKey.slice(0, 4) === todayKey.slice(0, 4);
+    const dateStr = new Intl.DateTimeFormat('en-US', {
+      timeZone: resolvedTz,
+      month: 'short',
+      day: 'numeric',
+      ...(sameYear ? {} : { year: 'numeric' }),
+    }).format(date);
+    return `${dateStr} · ${timeStr}`;
+  } catch {
+    return date.toLocaleString();
   }
 }
