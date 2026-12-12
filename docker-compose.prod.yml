@@ -54,6 +54,9 @@ services:
       AI_PROVIDER: ${AI_PROVIDER:-gemini}
       GEMINI_API_KEY: ${GEMINI_API_KEY}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-https://openchat.yourdomain.com}
+      UPLOAD_DIR: /app/uploads
+    volumes:
+      - uploads_prod_data:/app/uploads
     ports:
       - "127.0.0.1:8000:8000"
     healthcheck:
@@ -81,3 +84,4 @@ services:
 volumes:
   postgres_prod_data:
   redis_prod_data:
+  uploads_prod_data:
