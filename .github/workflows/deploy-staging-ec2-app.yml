@@ -15,6 +15,10 @@ permissions:
   id-token: write   # Required for AWS OIDC authentication
   contents: read    # Required to checkout the repository
 
+concurrency:
+  group: staging-ec2-app-deploy
+  cancel-in-progress: false
+
 jobs:
   deploy-ec2-staging:
     name: Deploy to EC2 Staging via SSM

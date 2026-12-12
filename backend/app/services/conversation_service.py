@@ -223,16 +223,20 @@ def list_conversations_query(
 
     if filter_type:
         ft = filter_type.lower().strip()
-        if ft in ("unanswered", "waiting_response"):
+        if ft == "unassigned":
             query = query.filter(
-                Conversation.status.in_([
-                    ConversationStatus.OPEN,
-                    ConversationStatus.ASSIGNED,
-                    ConversationStatus.PENDING,
-                ])
+                Conversation.status.notin_(resolved_statuses),
+                Conversation.assigned_agent_id.is_(None),
+            )
+        elif ft in ("unanswered", "waiting_response"):
+            query = query.filter(
+                Conversation.status == ConversationStatus.PENDING,
             )
         elif ft in ("sla_breached", "missed_deadlines", "breached"):
-            query = query.filter(Conversation.sla_response_breached == True)
+            query = query.filter(
+                Conversation.status.notin_(resolved_statuses),
+                Conversation.sla_response_breached == True,  # noqa: E712
+            )
 
     if priority:
         p = priority.lower().strip()

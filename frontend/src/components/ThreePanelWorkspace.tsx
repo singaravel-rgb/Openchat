@@ -41,6 +41,7 @@ interface ThreePanelWorkspaceProps {
 interface AdminFilters {
   status: string;
   handling?: string;
+  filter?: string;
   agent_id: string;
   customer_id: string;
   q: string;
@@ -130,6 +131,7 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
   const [adminFilters, setAdminFilters] = useState<AdminFilters>({
     status: searchParams?.get('status') || '',
     handling: searchParams?.get('handling') || '',
+    filter: searchParams?.get('filter') || '',
     agent_id: '',
     customer_id: '',
     q: '',
@@ -141,11 +143,13 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
   useEffect(() => {
     const statusParam = searchParams?.get('status');
     const handlingParam = searchParams?.get('handling');
-    if (statusParam !== null || handlingParam !== null) {
+    const filterParam = searchParams?.get('filter');
+    if (statusParam !== null || handlingParam !== null || filterParam !== null) {
       setAdminFilters(prev => ({
         ...prev,
         status: statusParam || '',
         handling: handlingParam || '',
+        filter: filterParam || '',
       }));
     }
   }, [searchParams]);
@@ -345,7 +349,7 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
   // Reset to page 1 when filters or search change
   useEffect(() => {
     setCurrentPage(1);
-  }, [queue, searchTerm, adminFilters.status, adminFilters.handling, adminFilters.agent_id, adminFilters.customer_id, adminFilters.q, priorityFilter, tagFilter, sortBy, primaryFilter, selectedOtherAgentId]);
+  }, [queue, searchTerm, adminFilters.status, adminFilters.handling, adminFilters.filter, adminFilters.agent_id, adminFilters.customer_id, adminFilters.q, priorityFilter, tagFilter, sortBy, primaryFilter, selectedOtherAgentId]);
 
   // Load conversations for current queue & page
   const loadConversations = useCallback(async (isRetry = false, isBackground = false) => {
@@ -376,6 +380,7 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
         const res = await adminApi.listConversationsPaginated({
           status: adminFilters.status || undefined,
           handling: effectiveHandling,
+          filter: adminFilters.filter || undefined,
           agent_id: effectiveAgentId,
           customer_id: adminFilters.customer_id ? parseInt(adminFilters.customer_id, 10) : undefined,
           priority: priorityFilter || undefined,
@@ -1749,7 +1754,7 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
                   onClick={() => {
                     setPrimaryFilter('all');
                     setSelectedOtherAgentId('all');
-                    setAdminFilters({ status: '', agent_id: '', customer_id: '', q: '' });
+                    setAdminFilters({ status: '', handling: '', filter: '', agent_id: '', customer_id: '', q: '' });
                     setSearchTerm('');
                     setQueueFilter('all');
                   }}
@@ -1776,7 +1781,7 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
               </svg>
               <p>{(userRole === 'admin' ? adminFilters.q : searchTerm) ? 'No conversations match your search' : 'No conversations found'}</p>
               {(userRole === 'admin' ? adminFilters.q : searchTerm) && (
-                <Button variant="ghost" size="sm" onClick={() => userRole === 'admin' ? setAdminFilters({ status: '', agent_id: '', customer_id: '', q: '' }) : setSearchTerm('')} className="mt-2">
+                <Button variant="ghost" size="sm" onClick={() => userRole === 'admin' ? setAdminFilters({ status: '', handling: '', filter: '', agent_id: '', customer_id: '', q: '' }) : setSearchTerm('')} className="mt-2">
                   Clear search
                 </Button>
               )}

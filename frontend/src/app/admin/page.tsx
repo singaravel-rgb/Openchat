@@ -315,7 +315,7 @@ export default function AdminDashboardPage() {
             </h2>
           </div>
           <div className="grid gap-3 sm:grid-cols-3">
-            <Link href="/admin/conversations?status=pending" className="block group">
+            <Link href="/admin/conversations?filter=unassigned" className="block group">
               <Card className="hover:shadow-md transition-shadow border-slate-200 dark:border-slate-800 h-full">
                 <CardContent className="p-5">
                   <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Unassigned Conversations</p>
