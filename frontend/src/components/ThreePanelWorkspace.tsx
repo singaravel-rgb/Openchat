@@ -160,6 +160,7 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
   const [serverTotalCount, setServerTotalCount] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const loadingConversationsInFlightRef = useRef(false);
+  const listRequestSeqRef = useRef(0);
   const [isLoadingConversation, setIsLoadingConversation] = useState(false);
   const [showDetailSkeleton, setShowDetailSkeleton] = useState(false);
   const [conversationError, setConversationError] = useState<string | null>(null);
@@ -351,6 +352,7 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
     if (isBackground && loadingConversationsInFlightRef.current) return;
     if (isBackground && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
     loadingConversationsInFlightRef.current = true;
+    const seq = ++listRequestSeqRef.current;
     if (isRetry) {
       setRetryCount(c => c + 1);
     } else if (!isBackground) {
@@ -383,6 +385,7 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
           page: currentPage,
           page_size: pageSize,
         });
+        if (seq !== listRequestSeqRef.current) return;
         setConversations(res.items);
         setServerTotalCount(res.total_count);
         setTotalPages(res.total_pages);
@@ -398,11 +401,13 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
           page: currentPage,
           page_size: pageSize,
         });
+        if (seq !== listRequestSeqRef.current) return;
         setConversations(res.items);
         setServerTotalCount(res.total_count);
         setTotalPages(res.total_pages);
       } else {
         const data = await conversationApi.list();
+        if (seq !== listRequestSeqRef.current) return;
         setConversations(data);
         setServerTotalCount(data.length);
         setTotalPages(1);
@@ -950,7 +955,7 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
   useEffect(() => {
     const interval = setInterval(() => {
       loadConversations(false, true);
-    }, 5000);
+    }, 15000);
     return () => clearInterval(interval);
   }, [loadConversations]);
 

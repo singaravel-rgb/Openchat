@@ -164,7 +164,14 @@ def get_admin_stats(
     )
     escalation_rate = round((human_handled_conversations / total_conversations * 100), 1) if total_conversations > 0 else 0.0
 
-    unassigned_conversations = ai_handling_conversations + pending_conversations
+    unassigned_conversations = (
+        db.query(Conversation)
+        .filter(
+            unresolved_cond,
+            Conversation.assigned_agent_id.is_(None),
+        )
+        .count()
+    )
     unanswered_conversations = pending_conversations
 
     total_agents = db.query(User).filter(User.role == "agent", User.is_active == True).count()  # noqa: E712
@@ -208,8 +215,8 @@ def get_admin_stats(
             "ai_resolved": ai_resolved_conversations,
             "escalation_rate": escalation_rate,
             "missed_deadlines": missed_deadlines,
-            "unassigned": ai_handling_conversations + open_conversations,
-            "unanswered": pending_conversations,
+            "unassigned": unassigned_conversations,
+            "unanswered": unanswered_conversations,
             "assigned": human_handling_conversations,
             "on_hold": on_hold_conversations,
             "waiting_on_customer": waiting_on_customer_conversations,
