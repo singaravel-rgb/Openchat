@@ -2722,8 +2722,9 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
                           {message.attachments && message.attachments.length > 0 && (
                             <div className="mt-2 space-y-2">
                               {message.attachments.map((att) => {
-                                const isImg = att.content_type?.startsWith('image/') || /\.(png|jpe?g|gif|webp)$/i.test(att.original_filename);
-                                const url = att.download_url || `/api/v1/attachments/${att.id}/download`;
+                                const mime = att.mime_type || att.content_type || '';
+                                const isImg = mime.startsWith('image/') || att.is_image || /\.(png|jpe?g|gif|webp|bmp)$/i.test(att.original_filename);
+                                const url = withAuthToken(att.download_url || `/api/v1/attachments/${att.id}/download`);
                                 return (
                                   <div key={att.id} className="overflow-hidden rounded-md border border-blue-400/30 bg-blue-700/40">
                                     {isImg ? (
