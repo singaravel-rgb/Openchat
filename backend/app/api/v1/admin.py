@@ -174,12 +174,15 @@ def get_admin_stats(
     )
     unanswered_conversations = pending_conversations
 
-    total_agents = db.query(User).filter(User.role == "agent", User.is_active == True).count()  # noqa: E712
-    available_agents = (
+    from app.services.presence_service import is_agent_online_and_available
+    active_agents_list = (
         db.query(User)
-        .join(AgentProfile, User.id == AgentProfile.user_id)
-        .filter(User.role == "agent", User.is_active == True, AgentProfile.is_available == True)  # noqa: E712
-        .count()
+        .filter(User.role == "agent", User.is_active == True)  # noqa: E712
+        .all()
+    )
+    total_agents = len(active_agents_list)
+    available_agents = sum(
+        1 for ag in active_agents_list if is_agent_online_and_available(ag, ag.agent_profile)
     )
 
     total_customers = db.query(User).filter(User.role == "customer", User.is_active == True).count()  # noqa: E712
@@ -248,6 +251,7 @@ def list_agents(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
+    from app.services.presence_service import serialize_presence
     agents = db.query(User).filter(User.role == "agent").order_by(User.id.asc()).all()
     result = []
     for agent in agents:
@@ -260,20 +264,14 @@ def list_agents(
             )
             .count()
         )
-        eff = "offline" if (not agent.is_active or (profile and profile.admin_forced_offline)) else (profile.availability_status if profile else "offline")
-        if eff == "available" and profile and profile.pause_auto_assignment:
-            eff = "busy"
+        presence = serialize_presence(agent, profile)
         result.append({
             "id": agent.id,
             "email": agent.email,
             "full_name": agent.full_name,
             "is_active": agent.is_active,
             "is_approved": profile.is_approved if profile else False,
-            "is_available": (profile.is_available if profile else False) if agent.is_active else False,
-            "availability_status": profile.availability_status if profile else "offline",
-            "effective_status": eff,
-            "admin_forced_offline": profile.admin_forced_offline if profile else False,
-            "pause_auto_assignment": profile.pause_auto_assignment if profile else False,
+            **presence,
             "max_conversations": profile.max_conversations if profile else 5,
             "active_conversations": active_count,
             "capacity_remaining": max(0, (profile.max_conversations if profile else 5) - active_count),

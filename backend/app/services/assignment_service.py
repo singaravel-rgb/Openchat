@@ -7,30 +7,40 @@ from app.core.enums import ConversationStatus, MessageSenderType, MessageType
 from app.models.agent_profile import AgentProfile
 from app.models.conversation import Conversation
 from app.models.message import Message
-from app.models.notification import NotificationPriority, NotificationType
+from app.models.notification import Notification, NotificationPriority, NotificationType
 from app.models.user import User
 from app.services.notification_service import create_notification
 
 
 def get_available_agents(db: Session) -> list[User]:
-    """Get all available agents with capacity for more conversations, sorted by lowest active chats."""
+    """Get all genuinely Online & Available agents with capacity, sorted by lowest active chats."""
+    from app.services.presence_service import (
+        expire_stale_agent_heartbeats,
+        heartbeat_cutoff,
+        is_agent_online_and_available,
+    )
+
+    expire_stale_agent_heartbeats(db)
+    cutoff = heartbeat_cutoff()
+
     agents = (
         db.query(User)
         .join(AgentProfile, User.id == AgentProfile.user_id)
         .filter(
             User.role == "agent",
             User.is_active == True,  # noqa: E712
-            AgentProfile.is_available == True,  # noqa: E712
             AgentProfile.availability_status == "available",
             AgentProfile.admin_forced_offline == False,  # noqa: E712
             AgentProfile.pause_auto_assignment == False,  # noqa: E712
+            AgentProfile.last_heartbeat_at.isnot(None),
+            AgentProfile.last_heartbeat_at >= cutoff,
         )
         .all()
     )
     available: list[tuple[int, User]] = []
     for agent in agents:
         profile = agent.agent_profile
-        if not profile:
+        if not profile or not is_agent_online_and_available(agent, profile):
             continue
         real_active = (
             db.query(Conversation)
@@ -180,7 +190,8 @@ def reassign_conversation(db: Session, conversation: Conversation, new_agent_id:
         new_agent = db.query(User).filter(User.id == new_agent_id, User.role == "agent", User.is_active == True).first()
         if new_agent:
             new_agent_profile = new_agent.agent_profile
-            if not new_agent_profile or not new_agent_profile.is_available:
+            from app.services.presence_service import is_agent_online_and_available
+            if not new_agent_profile or not is_agent_online_and_available(new_agent, new_agent_profile):
                 return False
             active_count = db.query(func.count(Conversation.id)).filter(
                 Conversation.assigned_agent_id == new_agent.id,
@@ -265,12 +276,16 @@ def set_agent_availability(
         else:
             agent_profile.admin_forced_offline = False
 
-    # Effective auto-assignment eligibility
-    effective_available = (
-        agent_profile.availability_status == "available"
-        and not agent_profile.pause_auto_assignment
-        and not agent_profile.admin_forced_offline
-    )
+    from app.services.presence_service import is_agent_online_and_available, utcnow
+
+    if not by_admin:
+        # Agent is actively connected when toggling their own status
+        agent_profile.last_heartbeat_at = utcnow()
+
+    user = db.query(User).filter(User.id == agent_id).first()
+
+    # Effective auto-assignment eligibility requires genuine fresh heartbeat
+    effective_available = is_agent_online_and_available(user, agent_profile)
     agent_profile.is_available = effective_available
     db.commit()
     db.refresh(agent_profile)
@@ -305,17 +320,14 @@ def get_agent_workload(db: Session, agent_id: int) -> dict:
         .count()
     )
 
-    eff = "offline" if agent_profile.admin_forced_offline else agent_profile.availability_status
-    if eff == "available" and agent_profile.pause_auto_assignment:
-        eff = "busy"
+    from app.services.presence_service import serialize_presence
+    user = db.query(User).filter(User.id == agent_id).first()
+    presence = serialize_presence(user, agent_profile)
 
     return {
         "active": active_conversations,
         "max": agent_profile.max_conversations,
-        "available": agent_profile.is_available,
-        "availability_status": agent_profile.availability_status,
-        "effective_status": eff,
-        "admin_forced_offline": agent_profile.admin_forced_offline,
-        "pause_auto_assignment": agent_profile.pause_auto_assignment,
+        "available": presence["is_available"],
+        **presence,
         "capacity_remaining": max(0, agent_profile.max_conversations - active_conversations),
     }

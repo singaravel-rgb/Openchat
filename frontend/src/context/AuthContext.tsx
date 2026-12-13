@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
-import { authApi } from '@/lib/api';
+import { agentApi, authApi } from '@/lib/api';
 import type { User, Token } from '@/lib/types';
 
 interface AuthContextType {
@@ -67,6 +67,80 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const clearSessionExpiry = () => {
     setSessionExpired(false);
   };
+
+  // Single deduplicated 30-second heartbeat for authenticated agents
+  useEffect(() => {
+    if (!token || !user || user.role !== 'agent') return;
+
+    let cancelled = false;
+    let inFlight = false;
+
+    const sendHeartbeat = async () => {
+      if (cancelled || inFlight) return;
+      if (typeof window !== 'undefined' && !window.localStorage.getItem('access_token')) return;
+      inFlight = true;
+      try {
+        const res = await agentApi.heartbeat();
+        if (cancelled) return;
+        setUser((prev) => {
+          if (!prev || prev.id !== user.id) return prev;
+          const prevProfile = prev.agent_profile;
+          if (
+            prevProfile &&
+            prevProfile.is_available === res.is_available &&
+            prevProfile.effective_status === res.effective_status &&
+            prevProfile.admin_forced_offline === res.admin_forced_offline &&
+            prevProfile.is_online === res.is_online
+          ) {
+            return prev;
+          }
+          return {
+            ...prev,
+            agent_profile: {
+              ...(prevProfile || {
+                is_approved: false,
+                max_conversations: 5,
+                active_conversations: 0,
+              }),
+              is_available: res.is_available,
+              is_online: res.is_online,
+              availability_status: res.availability_status as 'available' | 'busy' | 'offline',
+              effective_status: res.effective_status,
+              admin_forced_offline: res.admin_forced_offline,
+              pause_auto_assignment: res.pause_auto_assignment,
+              last_heartbeat_at: res.last_heartbeat_at,
+            },
+          };
+        });
+      } catch {
+        // Temporary network interruption; backend expires heartbeat automatically after 90s
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    sendHeartbeat();
+    const interval = setInterval(sendHeartbeat, 30000);
+
+    const handleOnline = () => {
+      sendHeartbeat();
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        sendHeartbeat();
+      }
+    };
+
+    window.addEventListener('online', handleOnline);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+      window.removeEventListener('online', handleOnline);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [token, user?.id, user?.role]);
 
   return (
     <AuthContext.Provider value={{ user, token, isLoading, sessionExpired, login, logout, clearSessionExpiry }}>

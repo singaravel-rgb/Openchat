@@ -122,6 +122,16 @@ async def startup_event():
     except Exception:
         pass
 
+    # Ensure agent presence column exists without data loss
+    try:
+        from sqlalchemy import text
+        from app.db.session import engine
+        with engine.begin() as conn:
+            if engine.dialect.name == "postgresql":
+                conn.execute(text("ALTER TABLE agent_profiles ADD COLUMN IF NOT EXISTS last_heartbeat_at TIMESTAMPTZ"))
+    except Exception as e:
+        logger.warning(f"Error ensuring agent_profiles.last_heartbeat_at column: {e}")
+
     async def _escalation_monitoring_loop():
         from app.services.escalation_service import check_response_deadlines_and_escalate
         while True:
@@ -137,5 +147,21 @@ async def startup_event():
             except Exception:
                 pass
 
+    async def _agent_presence_sweeper_loop():
+        from app.services.presence_service import expire_stale_agent_heartbeats
+        while True:
+            try:
+                await asyncio.sleep(30)
+                db = SessionLocal()
+                try:
+                    expire_stale_agent_heartbeats(db)
+                finally:
+                    db.close()
+            except asyncio.CancelledError:
+                break
+            except Exception:
+                pass
+
     asyncio.create_task(_escalation_monitoring_loop())
+    asyncio.create_task(_agent_presence_sweeper_loop())
 

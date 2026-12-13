@@ -116,6 +116,13 @@ export default function AdminAgentsPage() {
     };
 
     fetchAgents();
+
+    // Auto-refresh live agent presence every 15s while tab is visible
+    const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      adminApi.listAgents().then(setAgents).catch(() => {});
+    }, 15000);
+    return () => clearInterval(interval);
   }, []);
 
   const handleSetAvailability = async (agent: AdminAgent, nextStatus: 'available' | 'busy' | 'offline') => {
@@ -275,15 +282,15 @@ export default function AdminAgentsPage() {
                       <td className="py-4">
                         <div className="flex items-center gap-2">
                           {(() => {
-                            const eff = agent.effective_status || (agent.is_available ? 'available' : 'offline');
+                            const eff = agent.effective_status || 'offline';
                             return (
                               <Badge variant={eff === 'available' ? 'success' : eff === 'busy' ? 'warning' : 'default'}>
                                 {eff === 'available'
-                                  ? 'Available'
+                                  ? 'Online'
                                   : eff === 'busy'
                                   ? 'Busy'
                                   : agent.admin_forced_offline
-                                  ? 'Offline (Admin Locked)'
+                                  ? 'Force Offline'
                                   : 'Offline'}
                               </Badge>
                             );

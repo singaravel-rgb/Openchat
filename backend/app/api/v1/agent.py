@@ -586,6 +586,28 @@ def get_my_workload(
     return get_agent_workload(db, current_user.id)
 
 
+@router.post("/heartbeat")
+def agent_heartbeat(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_agent),
+):
+    """Record a server-side presence heartbeat for the authenticated agent."""
+    if current_user.role != "agent":
+        raise HTTPException(
+            status_code=403,
+            detail="Only agents can send presence heartbeats",
+        )
+    from app.services.presence_service import record_agent_heartbeat, serialize_presence
+    profile = record_agent_heartbeat(db, current_user)
+    if not profile:
+        raise HTTPException(status_code=404, detail="Agent profile not found")
+    presence = serialize_presence(current_user, profile)
+    return {
+        "status": "ok",
+        **presence,
+    }
+
+
 @router.patch("/availability")
 def set_my_availability(
     is_available: Optional[bool] = Query(None),
@@ -596,6 +618,7 @@ def set_my_availability(
 ):
     if current_user.role != "agent":
         raise HTTPException(status_code=403, detail="Only agents can set availability")
+    from app.services.presence_service import serialize_presence
     profile = set_agent_availability(
         db,
         current_user.id,
@@ -604,16 +627,10 @@ def set_my_availability(
         pause_auto_assignment=pause_auto_assignment,
         by_admin=False,
     )
-    eff = "offline" if (profile and profile.admin_forced_offline) else (profile.availability_status if profile else "offline")
-    if eff == "available" and profile and profile.pause_auto_assignment:
-        eff = "busy"
+    presence = serialize_presence(current_user, profile)
     return {
-        "message": f"Availability updated to {eff}",
-        "availability_status": profile.availability_status if profile else "offline",
-        "effective_status": eff,
-        "admin_forced_offline": profile.admin_forced_offline if profile else False,
-        "pause_auto_assignment": profile.pause_auto_assignment if profile else False,
-        "is_available": profile.is_available if profile else False,
+        "message": f"Availability updated to {presence['effective_status']}",
+        **presence,
     }
 
 
@@ -626,6 +643,7 @@ def list_agents(
     from app.models.user import User as UserModel
     from app.models.conversation import Conversation
     from app.core.enums import ConversationStatus
+    from app.services.presence_service import serialize_presence
 
     agents = db.query(UserModel).filter(UserModel.role == "agent", UserModel.is_active == True).all()  # noqa: E712
     result = []
@@ -639,13 +657,14 @@ def list_agents(
             )
             .count()
         )
+        presence = serialize_presence(agent, profile)
         result.append({
             "id": agent.id,
             "email": agent.email,
             "full_name": agent.full_name,
             "is_active": agent.is_active,
             "is_approved": profile.is_approved if profile else False,
-            "is_available": profile.is_available if profile else False,
+            **presence,
             "max_conversations": profile.max_conversations if profile else 5,
             "active_conversations": active_count,
             "capacity_remaining": max(0, (profile.max_conversations if profile else 5) - active_count),

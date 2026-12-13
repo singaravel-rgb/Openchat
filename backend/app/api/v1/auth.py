@@ -164,6 +164,13 @@ def login(
 
     access_token = create_access_token(str(user.id), role=user.role)
 
+    if user.role == "agent":
+        try:
+            from app.services.presence_service import mark_agent_online_on_login
+            mark_agent_online_on_login(db, user)
+        except Exception:
+            db.rollback()
+
     return {
         "access_token": access_token,
         "token_type": "bearer",
@@ -176,7 +183,13 @@ def get_me(
 ):
     payload = UserResponse.model_validate(current_user)
     if current_user.agent_profile is not None:
-        payload.agent_profile = AgentProfileSummary.model_validate(current_user.agent_profile)
+        from app.services.presence_service import serialize_presence
+        summary = AgentProfileSummary.model_validate(current_user.agent_profile)
+        presence = serialize_presence(current_user, current_user.agent_profile)
+        summary.is_available = presence["is_available"]
+        summary.is_online = presence["is_online"]
+        summary.effective_status = presence["effective_status"]
+        payload.agent_profile = summary
     else:
         payload.agent_profile = None
     return payload
@@ -551,6 +564,13 @@ def logout(
     db: Session = Depends(get_db),
 ):
     """Securely revoke the current access token on logout."""
+    if current_user.role == "agent":
+        try:
+            from app.services.presence_service import mark_agent_offline_on_logout
+            mark_agent_offline_on_logout(db, current_user.id)
+        except Exception:
+            db.rollback()
+
     try:
         if redis_client and token:
             token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()

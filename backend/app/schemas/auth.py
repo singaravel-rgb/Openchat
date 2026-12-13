@@ -27,6 +27,9 @@ class AgentProfileSummary(BaseModel):
     pause_auto_assignment: bool = False
     max_conversations: int = 5
     active_conversations: int = 0
+    last_heartbeat_at: Optional[datetime] = None
+    is_online: bool = False
+    effective_status: str = "offline"
 
 
 class UserResponse(BaseModel):

@@ -192,7 +192,12 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
     full_name: string;
     email: string;
     is_available?: boolean;
+    is_online?: boolean;
     is_approved?: boolean;
+    availability_status?: 'available' | 'busy' | 'offline';
+    effective_status?: 'available' | 'busy' | 'offline';
+    admin_forced_offline?: boolean;
+    last_heartbeat_at?: string | null;
     active_conversations?: number;
     max_conversations?: number;
     capacity_remaining?: number;
@@ -956,13 +961,16 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
     loadConversations();
   }, [loadConversations]);
 
-  // Periodic background polling for new incoming conversations in queue/all chats
+  // Periodic background polling for live agent presence & new incoming conversations
   useEffect(() => {
     const interval = setInterval(() => {
       loadConversations(false, true);
+      if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+        loadAgents();
+      }
     }, 15000);
     return () => clearInterval(interval);
-  }, [loadConversations]);
+  }, [loadConversations, loadAgents]);
 
   // Load conversation when selected (with duplicate fetch prevention)
   const lastLoadedIdRef = useRef<number | null>(null);
@@ -1631,7 +1639,7 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
                   const count = conversations.filter(c => c.assigned_agent_id === a.id).length;
                   return (
                     <option key={a.id} value={String(a.id)}>
-                      {a.is_available ? '🟢' : '⚪'} {a.full_name} ({count} active)
+                      {a.effective_status === 'available' ? 'Online' : a.effective_status === 'busy' ? 'Busy' : 'Offline'} — {a.full_name} ({count} active)
                     </option>
                   );
                 })}
@@ -1675,7 +1683,7 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
                       const count = conversations.filter(c => c.assigned_agent_id === a.id).length;
                       return (
                         <option key={a.id} value={String(a.id)}>
-                          {a.is_available ? '🟢' : '⚪'} {a.full_name} ({count})
+                          {a.effective_status === 'available' ? 'Online' : a.effective_status === 'busy' ? 'Busy' : 'Offline'} — {a.full_name} ({count})
                         </option>
                       );
                     })}
@@ -3664,10 +3672,19 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
                 >
                   <option value="">Unassign (Return to Queue)</option>
                   {agents.map((agent) => {
-                    const isOffline = !agent.is_available;
+                    const eff = agent.effective_status || 'offline';
+                    const isSelectable = eff === 'available';
+                    const statusLabel =
+                      eff === 'available'
+                        ? 'Online'
+                        : eff === 'busy'
+                        ? 'Busy (Cannot Assign)'
+                        : agent.admin_forced_offline
+                        ? 'Force Offline (Admin)'
+                        : 'Offline (Cannot Assign)';
                     return (
-                      <option key={agent.id} value={String(agent.id)} disabled={isOffline}>
-                        {agent.full_name} ({agent.email}) — {agent.is_available ? '🟢 Available' : '🔴 Offline (Cannot Assign)'} ({agent.active_conversations ?? 0}/{agent.max_conversations ?? 5} active)
+                      <option key={agent.id} value={String(agent.id)} disabled={!isSelectable}>
+                        {agent.full_name} ({agent.email}) — {statusLabel} ({agent.active_conversations ?? 0}/{agent.max_conversations ?? 5} active)
                       </option>
                     );
                   })}
@@ -3691,7 +3708,7 @@ export default function ThreePanelWorkspace({ userRole, userId }: ThreePanelWork
                   onClick={handleAssign}
                   disabled={
                     (!assignAgentId && assignAgentId !== '') ||
-                    Boolean(assignAgentId && agents.find((a) => String(a.id) === assignAgentId)?.is_available === false)
+                    Boolean(assignAgentId && (agents.find((a) => String(a.id) === assignAgentId)?.effective_status || 'offline') !== 'available')
                   }
                 >
                   Assign

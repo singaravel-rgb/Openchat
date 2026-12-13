@@ -40,7 +40,7 @@ export function AgentLayout({ children, fullScreen = false }: AgentLayoutProps) 
       setAvailabilityStatus(
         user.agent_profile.admin_forced_offline
           ? 'offline'
-          : (user.agent_profile.availability_status || (user.agent_profile.is_available ? 'available' : 'offline'))
+          : (user.agent_profile.effective_status || user.agent_profile.availability_status || (user.agent_profile.is_available ? 'available' : 'offline'))
       );
     }
   }, [user?.agent_profile]);

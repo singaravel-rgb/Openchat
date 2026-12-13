@@ -322,7 +322,35 @@ export const agentApi = {
     });
   },
 
-  listAgents: () => fetchApi<Array<{ id: number; full_name: string; email: string }>>('/agent/agents'),
+  heartbeat: () =>
+    fetchApi<{
+      status: string;
+      is_online: boolean;
+      is_available: boolean;
+      availability_status: string;
+      effective_status: 'available' | 'busy' | 'offline';
+      admin_forced_offline: boolean;
+      pause_auto_assignment: boolean;
+      last_heartbeat_at?: string | null;
+    }>('/agent/heartbeat', { method: 'POST' }),
+
+  listAgents: () => fetchApi<Array<{
+    id: number;
+    full_name: string;
+    email: string;
+    is_active?: boolean;
+    is_approved?: boolean;
+    is_available?: boolean;
+    is_online?: boolean;
+    availability_status?: 'available' | 'busy' | 'offline';
+    effective_status?: 'available' | 'busy' | 'offline';
+    admin_forced_offline?: boolean;
+    pause_auto_assignment?: boolean;
+    last_heartbeat_at?: string | null;
+    max_conversations?: number;
+    active_conversations?: number;
+    capacity_remaining?: number;
+  }>>('/agent/agents'),
 
   listTasks: (conversationId: number) =>
     fetchApi<ConversationTask[]>(`/agent/conversations/${conversationId}/tasks`),

@@ -6,10 +6,13 @@ export interface User {
   is_active: boolean;
   agent_profile?: {
     is_available: boolean;
+    is_online?: boolean;
     is_approved: boolean;
     availability_status?: 'available' | 'busy' | 'offline';
+    effective_status?: 'available' | 'busy' | 'offline';
     admin_forced_offline?: boolean;
     pause_auto_assignment?: boolean;
+    last_heartbeat_at?: string | null;
     max_conversations: number;
     active_conversations: number;
   };
@@ -33,10 +36,13 @@ export interface UserDetail {
   last_role_changed_by?: UserSummary | null;
   agent_profile?: {
     is_available: boolean;
+    is_online?: boolean;
     is_approved: boolean;
     availability_status?: 'available' | 'busy' | 'offline';
+    effective_status?: 'available' | 'busy' | 'offline';
     admin_forced_offline?: boolean;
     pause_auto_assignment?: boolean;
+    last_heartbeat_at?: string | null;
     max_conversations: number;
     active_conversations: number;
   };
@@ -258,10 +264,12 @@ export interface AdminAgent {
   full_name: string;
   is_active: boolean;
   is_available: boolean;
+  is_online?: boolean;
   availability_status?: 'available' | 'busy' | 'offline';
   effective_status?: 'available' | 'busy' | 'offline';
   admin_forced_offline?: boolean;
   pause_auto_assignment?: boolean;
+  last_heartbeat_at?: string | null;
   max_conversations: number;
   active_conversations: number;
   capacity_remaining: number;
